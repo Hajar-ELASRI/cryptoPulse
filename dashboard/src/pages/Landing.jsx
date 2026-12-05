@@ -8,19 +8,40 @@ import { NAV } from "../lib/nav";
 import { useTz } from "../lib/settings";
 import { useApi } from "../lib/useApi";
 
+// Two paths over the same events (a Lambda architecture, docs/hadoop-hbase.md §1).
 const FLOW = [
-  { title: "Collect", text: "Binance trades, crypto news feeds and Reddit posts" },
-  { title: "Stream", text: "Kafka topics carry every event as it arrives" },
-  { title: "Compute", text: "Spark builds one-minute indicators, alerts and sentiment" },
-  { title: "Store", text: "MongoDB keeps live and replay results apart" },
-  { title: "Serve", text: "A Spring Boot API exposes the results" },
-  { title: "Show", text: "This dashboard, refreshed every 30 seconds" },
+  {
+    id: "live",
+    title: "Live path",
+    text: "From a trade on Binance to a point on the chart in about two minutes.",
+    steps: [
+      { title: "Collect", text: "Binance trades, crypto news feeds and Reddit posts" },
+      { title: "Stream", text: "Kafka topics carry every event as it arrives" },
+      { title: "Compute", text: "Spark builds one-minute indicators, alerts and sentiment" },
+      { title: "Store", text: "MongoDB keeps live and replay results apart" },
+      { title: "Serve", text: "A Spring Boot API exposes the results" },
+      { title: "Show", text: "This dashboard, refreshed every 30 seconds" },
+    ],
+  },
+  {
+    id: "batch",
+    title: "History path",
+    text: "The same events kept for good, then read back by symbol and date range.",
+    steps: [
+      { title: "Keep", text: "HDFS stores every raw Kafka event and the Binance monthly archives, never edited" },
+      { title: "Count", text: "MapReduce on YARN adds up the daily volume and trade count from the archives" },
+      { title: "Aggregate", text: "Spark batch jobs build hourly and daily candles from the HDFS trades" },
+      { title: "Index", text: "HBase holds trades_history and candles, keyed by symbol then time" },
+      { title: "Serve", text: "The API scans one row-key range per request" },
+      { title: "Show", text: "The History page, a month at a time" },
+    ],
+  },
 ];
 
 const TEAM = [
-  { name: "Hajar", role: "Data collection and infrastructure", text: "Binance, news and Reddit collectors feeding Kafka" },
-  { name: "Ali", role: "Spark processing", text: "Indicators, alerts, replay and sentiment jobs" },
-  { name: "Mossab", role: "REST API", text: "Spring Boot routes over MongoDB" },
+  { name: "Hajar", role: "Data collection and infrastructure", text: "Collectors feeding Kafka, and the HDFS and HBase cluster" },
+  { name: "Ali", role: "Spark processing", text: "Indicators, alerts and replay, the HDFS raw sink and the candles" },
+  { name: "Mossab", role: "REST API and MapReduce", text: "Spring Boot routes over MongoDB and HBase, the daily volume job" },
   { name: "Mohammed", role: "Dashboard and demo", text: "This interface and the demo scenario" },
 ];
 
@@ -140,7 +161,7 @@ export default function Landing() {
               <div className="section-head">
                 <div>
                   <h2 id="views-title">What you can check</h2>
-                  <p>Five views of the same data. Filters stay in the address, so any view can be shared.</p>
+                  <p>Six views of the same data. Filters stay in the address, so any view can be shared.</p>
                 </div>
               </div>
               <ul className="views plain-list">
@@ -179,17 +200,27 @@ export default function Landing() {
             <div className="section-head">
               <div>
                 <h2 id="how-title">How the data moves</h2>
-                <p>From a trade on Binance to a point on the chart in about two minutes.</p>
+                <p>Every event takes two paths. Kafka feeds the live views, and HDFS keeps a permanent copy for the history.</p>
               </div>
             </div>
-            <ol className="flow plain-list">
-              {FLOW.map((s) => (
-                <li key={s.title}>
-                  <strong>{s.title}</strong>
-                  <span>{s.text}</span>
-                </li>
+            <div className="lanes">
+              {FLOW.map((lane) => (
+                <div key={lane.id} className={`lane lane-${lane.id}`}>
+                  <div className="lane-head">
+                    <h3>{lane.title}</h3>
+                    <p>{lane.text}</p>
+                  </div>
+                  <ol className="flow plain-list">
+                    {lane.steps.map((s) => (
+                      <li key={s.title}>
+                        <strong>{s.title}</strong>
+                        <span>{s.text}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
               ))}
-            </ol>
+            </div>
           </div>
         </section>
 

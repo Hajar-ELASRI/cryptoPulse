@@ -8,6 +8,7 @@ import { useTz } from "./lib/settings";
 import { useApi } from "./lib/useApi";
 import Alerts from "./pages/Alerts";
 import Analytics from "./pages/Analytics";
+import History from "./pages/History";
 import Landing from "./pages/Landing";
 import Live from "./pages/Live";
 import Replay from "./pages/Replay";
@@ -74,6 +75,7 @@ function Dashboard() {
             <Route path="sentiment" element={<Sentiment />} />
             <Route path="analytics" element={<Analytics />} />
             <Route path="replay" element={<Replay />} />
+            <Route path="history" element={<History />} />
             <Route path="*" element={<Navigate to="live" replace />} />
           </Routes>
         </main>
@@ -93,7 +95,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/app/*" element={<Dashboard />} />
-      {["/live", "/alerts", "/sentiment", "/analytics", "/replay"].map((p) => (
+      {["/live", "/alerts", "/sentiment", "/analytics", "/replay", "/history"].map((p) => (
         <Route key={p} path={p} element={<MovedToApp />} />
       ))}
       <Route path="*" element={<Navigate to="/" replace />} />

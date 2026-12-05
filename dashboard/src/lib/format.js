@@ -72,6 +72,15 @@ function fmt(value, tz, opts) {
 
 export const time = (v, tz) => fmt(v, tz, { hour: "2-digit", minute: "2-digit" });
 export const timeSec = (v, tz) => fmt(v, tz, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+export const timeMs = (v, tz) => fmt(v, tz, { hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3 });
+export const day = (v, tz) => fmt(v, tz, { day: "numeric", month: "short" });
+export const dayYear = (v, tz) => fmt(v, tz, { day: "numeric", month: "short", year: "numeric" });
+export const dayHour = (v, tz) => fmt(v, tz, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** Label of one history candle's period, e.g. "3 Jul, 14:00–15:00" or "3 Jul 2026". */
+export function candlePeriod(c, tz) {
+  if (!c) return DASH;
+  return c.interval === "1d" ? dayYear(c.period_start, tz) : `${dayHour(c.period_start, tz)}–${time(c.period_end, tz)}`;
+}
 export const dateTime = (v, tz) => fmt(v, tz, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** ISO string -> value for <input type="datetime-local"> in the chosen zone. */

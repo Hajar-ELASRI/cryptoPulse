@@ -94,3 +94,5 @@ export async function replay(runId, { symbol } = {}, o) {
     alerts: replayAlerts.filter((a) => a.run_id === runId && (!symbol || a.symbol === symbol)),
   };
 }
+
+export { historyCandles, historyTrades } from "./history";

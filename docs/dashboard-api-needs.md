@@ -119,6 +119,33 @@ Replays are launched by Ali's Spark job (`spark/cryptopulse_spark/jobs/replay.py
 
 If you prefer, `/api/analytics?run_id=…` + `/api/alerts?run_id=…` can replace the second route; the runs list is the only replay-specific need.
 
+## 6. History (HBase) — `GET /api/history/candles`, `GET /api/history/trades`
+
+Routes of [hadoop-hbase.md](hadoop-hbase.md) §8 (Mossab). Each is one row-key range scan; the dashboard shows that scan on the page. The demo fixtures in `dashboard/src/mocks/history.js` follow exactly this shape.
+
+`GET /api/history/candles?symbol=BTCUSDT&interval=1h&from=2026-07-01T00:00:00Z&to=2026-07-04T00:00:00Z`, oldest first, a plain array:
+
+```json
+{"row_key":"BTCUSDT#1h#2026070113","symbol":"BTCUSDT","interval":"1h",
+ "period_start":"2026-07-01T13:00:00Z","period_end":"2026-07-01T14:00:00Z",
+ "open":"67010.20","high":"67390.00","low":"66905.15","close":"67288.40",
+ "base_volume":"6123.418200","quote_volume":"411235610.55","trade_count":104233,
+ "alerts":{"volume_spike":1,"price_move":0,"large_trade":2}}
+```
+
+- `p:*` → `open`, `high`, `low`, `close`; `v:base`, `v:quote`, `v:trades` → `base_volume`, `quote_volume`, `trade_count`; `a:*` → `alerts` (missing column = 0).
+- `period_end` is optional (the page can add one interval); `row_key` is optional but shown in the demo.
+
+`GET /api/history/trades?symbol=BTCUSDT&from=2026-07-01T13:00:00Z&to=2026-07-01T14:00:00Z&limit=50`, oldest first, `limit` ≤ 500:
+
+```json
+{"row_key":"BTCUSDT#1782910800064#003651234567","event_id":"binance:BTCUSDT:3651234567","symbol":"BTCUSDT",
+ "trade_id":3651234567,"trade_time":"2026-07-01T13:00:00.064Z","price":"67012.40","quantity":"0.00976",
+ "quote_volume":"654.04","is_buyer_maker":false}
+```
+
+The page reads the trades of the candle the user clicks (`from` = its start, `to` = its end).
+
 ## Refresh
 
 The dashboard polls Live and Alerts every 30 s (no SSE needed). If you add SSE later, I can switch.
