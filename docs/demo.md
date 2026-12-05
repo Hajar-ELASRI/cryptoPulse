@@ -39,6 +39,8 @@ Goal: show the full flow from raw events to an explained alert on the dashboard,
 | 5 | **Sentiment** | Score/label per article, linked pair, “observed correlation, not cause”, VADER limits. |
 | 6 | **Analytics**, choose a period | Same indicators over a period, alerts on the chart. |
 | 7 | **Replay** → `replay-btc-demo` | Same rules on history, separated by `run_id`; re-running gives identical results. |
+| 8 | Hadoop part (section 4) | The batch layer next to the stream: HDFS keeps everything, MapReduce and Spark aggregate it, HBase answers range scans. |
+| 9 | Data map (`docs/data-map.svg`) | Follow one `event_id` from Kafka to MongoDB, HDFS and HBase ([fiche](team/mohammed-qui-pointe-vers-quoi.md)). |
 
 ## 2. Fallbacks
 
@@ -46,6 +48,7 @@ Goal: show the full flow from raw events to an explained alert on the dashboard,
 |---|---|
 | Binance / RSS unreachable | Use **Replay** (data already in MongoDB) and Analytics on an earlier period. |
 | API down | Restart the dashboard with `VITE_USE_MOCKS=true`: the synthetic fixtures (clearly badged **Demo data**) show every view. |
+| HDFS / HBase down | `replay.py --source mongo` still works; show the History page in demo mode (`VITE_USE_MOCKS=true`, badged **Demo data**) and the Hadoop screenshots listed in section 4. |
 | Everything down | Screenshots in `docs/demo-screenshots/` (real data, 24 October 2026: landing, Live, Alerts, Sentiment, Analytics, Replay `replay-btc-demo`). |
 
 ## 3. Live alert on stage (synthetic burst)
@@ -68,3 +71,32 @@ docker compose exec mongo mongosh --quiet crypto_pulse --eval 'db.trades.deleteM
 ```
 
 Alerts already computed from the burst stay in `alerts`; they read as normal alerts, so mention the burst when showing them.
+
+## 4. Hadoop part (HDFS, MapReduce, HBase)
+
+Plan and owners: [hadoop-hbase.md](hadoop-hbase.md). Start the cluster the day before with `docker compose --profile hadoop up -d` and check that `hadoop-init` finished. History covers July 2026 (BTCUSDT, ETHUSDT).
+
+| Step | Show | Say |
+|---|---|---|
+| H1 | HDFS UI http://localhost:9870 → *Utilities* → *Browse the file system* → `/cryptopulse/raw/trades/date=2026-07-01/symbol=BTCUSDT/` | Every raw Kafka event is kept here as it arrived, append-only. The `date=` and `symbol=` folders let a query read only one day and one symbol. A file every 2 minutes, not every second (small-files problem). |
+| H2 | YARN UI http://localhost:8088 → *Applications* → the finished `daily_volume` job and the `ImportTsv` job | MapReduce reads the Binance CSV in `history/csv`, sums quote volume and trades per symbol and day, then ImportTsv (a MapReduce job too) loads the result into HBase. |
+| H3 | `docker compose exec hbase-master hbase shell`, then `scan 'candles', {STARTROW => 'BTCUSDT#1d#2026070', LIMIT => 5}` | Row key = symbol, interval, date. Rows are sorted by key, so "BTC, daily, July" is one contiguous scan. Families `p` (price), `v` (volume), `a` (alerts) are stored separately. |
+| H4 | Dashboard **History** (`/app/history`), BTC, 1 hour, then 1 day; click a candle | The page shows the scan it asks for (`scan candles BTCUSDT#1h#…`). Clicking a candle reads its trades from `trades_history`, with their row keys. |
+| H5 | Replay from HBase (command below), then **Replay** in the dashboard | The same replay as step 7, but reading `trades_history` from HBase. Same counts as the MongoDB source. |
+| H6 | Data map | One trade followed through the four stores; MongoDB links by `_id`, HBase puts the access path in the row key. |
+
+```sh
+docker compose --profile spark run --rm --no-deps spark-trades /opt/spark/bin/spark-submit   --master 'local[2]' --conf spark.sql.shuffle.partitions=4   /opt/cryptopulse/cryptopulse_spark/jobs/replay.py --source hbase   --run-id replay-btc-hbase --symbols BTCUSDT --start 2026-07-01T00:00:00Z --end 2026-07-01T06:00:00Z
+```
+
+Dashboard on the real API: the History page needs Mossab's `/api/history/candles` and `/api/history/trades` (the API runs inside Compose, since HBase advertises container host names).
+
+### Fallback screenshots to take the day before
+
+Save them in `docs/demo-screenshots/` next to the others:
+
+- `7-hdfs-raw.jpg`: HDFS browser on a `raw/trades` partition
+- `8-yarn-jobs.jpg`: YARN applications list with both jobs finished
+- `9-hbase-scan.jpg`: the `scan 'candles'` output in `hbase shell`
+- `10-history.jpg`: History page, BTC hourly, a candle selected with its trades
+- `11-data-map.png`: export of `docs/data-map.svg`
