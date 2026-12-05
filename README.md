@@ -2,7 +2,7 @@
 
 Infrastructure and ingestion for the Big Data project. Hajar owns Binance Spot transactions, RSS news, optional Reddit posts, historical Binance trades, and sentiment enrichment. Ali owns Spark transformations, Mossab the Spring Boot API, and Mohammed the React dashboard.
 
-Start with the [complete project context](docs/project-context.md), then open the [team member briefs](docs/team/README.md). The original work plan and transformation notes are in [docs/plan-travail.md](docs/plan-travail.md).
+Start with the [complete project context](docs/project-context.md), then open the [team member briefs](docs/team/README.md). The original work plan and transformation notes are in [docs/plan-travail.md](docs/plan-travail.md). The HDFS, MapReduce and HBase extension, with each member's task, is planned in [docs/hadoop-hbase.md](docs/hadoop-hbase.md).
 
 Work happens on branches named by the [branch convention](docs/branching.md) and merges into `main`. The Spark pipeline is described in [docs/spark-operations.md](docs/spark-operations.md). See the [ingestion runbook](docs/ingestion-operations.md) for operational checks, bounded history imports and connection details, and the [validation report](docs/validation-ingestion.md) for the verified state.
 
