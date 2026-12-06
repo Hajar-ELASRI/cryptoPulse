@@ -202,6 +202,14 @@ docker compose --profile hadoop up -d --build hadoop-init nodemanager hbase-thri
 docker compose --profile hadoop up hadoop-init
 ```
 
+Contrôle reproductible (code 0 si tout répond) : dossiers HDFS de la section 4, `/hbase` présent dans HDFS, tables `trades_history` (`t`) et `candles` (`p`, `v`, `a`), lecture via Thrift :
+
+```sh
+docker compose --profile verify run --build --rm --no-deps ingestion-check python -m scripts.verify_ingestion --checks hadoop
+```
+
+Les autres contrôles restent disponibles avec `--checks mongo,spark,kafka_events,hadoop` (valeur par défaut : les trois premiers, comme avant).
+
 Contrôles manuels utiles pour la démo :
 
 ```sh
@@ -212,6 +220,31 @@ docker compose exec hbase-master hbase shell
 ```
 
 Les dossiers `/cryptopulse/...` appartiennent à `hadoop`, le super-utilisateur HDFS (celui qui exécute le NameNode). Les jobs Spark, le chargeur et MapReduce agissent sous ce nom (`HADOOP_USER_NAME=hadoop`). `/tmp` est en `1777` pour les fichiers de staging YARN.
+
+### Historique vers HDFS
+
+`historical_loader.py` copie chaque archive téléchargée dans HDFS par WebHDFS (`HDFS_WEBHDFS_URL=http://namenode:9870`, pas de client Hadoop dans l'image Python) :
+
+- `history/archives/SYM-trades-YYYY-MM.zip`, l'archive telle que téléchargée;
+- `history/csv/symbol=SYM/SYM-trades-YYYY-MM.csv.gz`, son CSV compressé en gzip à la volée (entrée de Spark `history_load` et du job MapReduce).
+
+Chaque fichier est d'abord écrit sous un nom caché (`.NOM.copying`), sa taille est vérifiée, puis il est renommé : un fichier visible sous son nom final est complet. Une relance saute ce qui est déjà présent (`HDFS archive present, csv present`); une archive HDFS de taille différente est remplacée. `HISTORY_MAX_ROWS` ne limite que l'import MongoDB : HDFS reçoit toujours le mois entier.
+
+Deux interrupteurs dans `.env` (section 7 du plan) :
+
+| Variable | Défaut `.env.example` | Effet |
+|---|---|---|
+| `HISTORY_HDFS_WRITES` | `true` | copie vers HDFS; exige le profil `hadoop` démarré et `hadoop-init` terminé, sinon le chargeur s'arrête avec un message explicite |
+| `HISTORY_MONGO_WRITES` | `true` | import dans `trades_history` comme avant; passer à `false` à l'étape 4, quand `replay --source hbase` donne les mêmes résultats que `mongo` |
+
+Un `.env` créé avant ce changement n'a pas ces lignes : le chargeur garde alors l'ancien comportement (MongoDB seul). Exemple, un mois de BTCUSDT vers HDFS seulement (le `--no-deps` évite de démarrer MongoDB) :
+
+```sh
+docker compose --profile history run --build --rm --no-deps -e HISTORY_SYMBOLS=BTCUSDT -e HISTORY_PERIODS=2026-07 -e HISTORY_MONGO_WRITES=false historical-loader
+docker compose exec namenode hdfs dfs -ls -R /cryptopulse/history
+```
+
+La suite (Parquet, `trades_history`, bougies) est décrite dans [spark-operations.md](spark-operations.md#history-in-hdfs-and-hbase).
 
 ### Job MapReduce sur YARN
 

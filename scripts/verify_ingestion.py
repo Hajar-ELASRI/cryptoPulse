@@ -140,15 +140,67 @@ def check_spark(timeout: int) -> dict:
     return {"ok": False, "error": last_error}
 
 
+HDFS_FOLDERS = (
+    "raw/trades", "raw/news", "raw/social", "raw/sentiment",
+    "history/archives", "history/csv", "history/trades", "mapreduce/daily_volume",
+)
+HBASE_TABLES = {"trades_history": {"t"}, "candles": {"p", "v", "a"}}
+
+
+def check_hadoop() -> dict:
+    """HDFS reachable with the section 4 folders, HBase tables and families, Thrift answering."""
+    import happybase
+
+    from scripts import hdfs
+
+    target = hdfs.from_environment()
+    if target is None:
+        return {"ok": False, "error": "HDFS_WEBHDFS_URL is not set"}
+    client, base = target
+    missing = [folder for folder in HDFS_FOLDERS if (client.status(f"{base}/{folder}") or {}).get("type") != "DIRECTORY"]
+    hbase_root = client.status("/hbase")
+    connection = happybase.Connection(
+        host=os.getenv("HBASE_THRIFT_HOST", "hbase-thrift"), port=int(os.getenv("HBASE_THRIFT_PORT", "9090")),
+        timeout=20_000, transport=os.getenv("HBASE_THRIFT_TRANSPORT", "buffered"),
+        protocol=os.getenv("HBASE_THRIFT_PROTOCOL", "binary"))
+    try:
+        tables = {name.decode() for name in connection.tables()}
+        families = {}
+        for table in sorted(set(HBASE_TABLES) & tables):
+            families[table] = sorted(name.decode() for name in connection.table(table).families())
+            # One read through Thrift proves the RegionServer answers, not only the master.
+            next(connection.table(table).scan(limit=1), None)
+    finally:
+        connection.close()
+    table_errors = [f"{table}: missing" if table not in families else f"{table}: families {families[table]}"
+                    for table, wanted in HBASE_TABLES.items() if set(families.get(table, ())) != wanted]
+    return {
+        "ok": not missing and hbase_root is not None and not table_errors,
+        "hdfs_missing_folders": missing,
+        "hbase_on_hdfs": hbase_root is not None,
+        "hbase_tables": families,
+        "hbase_errors": table_errors,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument("--checks", default="mongo,spark,kafka_events",
+                        help="comma-separated: mongo, spark, kafka_events, hadoop (needs the hadoop profile)")
     args = parser.parse_args()
     if args.samples < 1 or args.timeout < 1:
         parser.error("--samples and --timeout must be positive")
+    available = {"mongo": check_mongo, "spark": lambda: check_spark(args.timeout),
+                 "kafka_events": lambda: check_topics(args.samples, args.timeout), "hadoop": check_hadoop}
+    selected = [name.strip() for name in args.checks.split(",") if name.strip()]
+    unknown = sorted(set(selected) - set(available))
+    if not selected or unknown:
+        parser.error(f"--checks: unknown or empty {unknown}; choose from {', '.join(available)}")
     report = {"checked_at": datetime.now(timezone.utc).isoformat(), "checks": {}}
-    for name, check in (("mongo", check_mongo), ("spark", lambda: check_spark(args.timeout)), ("kafka_events", lambda: check_topics(args.samples, args.timeout))):
+    for name in selected:
+        check = available[name]
         try:
             report["checks"][name] = check()
         except Exception as error:
