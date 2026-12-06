@@ -33,9 +33,9 @@ def month_list(value: str) -> list[str]:
     return months
 
 
-def load_hbase(trades, table, batch_size: int) -> int:
+def load_hbase(settings, trades, connect_to=hbase.connect) -> int:
     rows = (hbase.trade_cells(row.asDict()) for row in trades.toLocalIterator())
-    return hbase.put_rows(table, rows, batch_size)
+    return hbase.write(settings, hbase.TRADES_TABLE, rows, settings.hbase_batch_size, connect_to)
 
 
 def main() -> None:
@@ -66,9 +66,7 @@ def main() -> None:
         for symbol in args.symbols:
             for month in args.months:
                 part = trades.filter((F.col("symbol") == symbol) & (F.col("month") == month))
-                # Puts start as soon as the first Parquet rows arrive, so the connection is busy.
-                with hbase.session(settings) as connection:
-                    written = load_hbase(part, connection.table(hbase.TRADES_TABLE), settings.hbase_batch_size)
+                written = load_hbase(settings, part)
                 LOG.info("%s %s: %s rows put in %s", symbol, month, written, hbase.TRADES_TABLE)
     LOG.info("done in %.1fs", time.monotonic() - began)
 

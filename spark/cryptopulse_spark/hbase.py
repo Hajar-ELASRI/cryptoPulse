@@ -14,8 +14,9 @@ need no HBase library. The Thrift client (`happybase`) is imported only by `conn
 key and cell functions can be tested without it.
 
 The HBase Thrift server drops a connection after 60 s without a request
-(`hbase.thrift.server.socket.read.timeout`), so jobs open one with `session` right before
-writing or scanning, never across Spark work.
+(`hbase.thrift.server.socket.read.timeout`). Writes therefore use `write`, which buffers
+`batch_size` rows and opens a fresh connection for each batch it sends: a slow Spark read
+between two batches cannot leave a connection idle. Scans use `session` per scan.
 """
 
 from contextlib import contextmanager
@@ -152,6 +153,27 @@ def put_rows(table, rows: Iterable[tuple[bytes, dict]], batch_size: int) -> int:
         for key, cells in rows:
             batch.put(key, cells)
             count += 1
+    return count
+
+
+def write(settings, table_name: str, rows: Iterable[tuple[bytes, dict]], batch_size: int,
+          connect_to=connect) -> int:
+    """Put `(row_key, cells)` pairs, one short connection per batch of `batch_size` rows."""
+    count, pending = 0, []
+
+    def flush():
+        with session(settings, connect_to) as connection:
+            put_rows(connection.table(table_name), pending, batch_size)
+
+    for row in rows:
+        pending.append(row)
+        if len(pending) >= batch_size:
+            flush()
+            count += len(pending)
+            pending = []
+    if pending:
+        flush()
+        count += len(pending)
     return count
 
 
