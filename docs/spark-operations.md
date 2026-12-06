@@ -113,7 +113,8 @@ Plan and schemas: [hadoop-hbase.md](hadoop-hbase.md). These jobs need the `hadoo
 ### Raw events to HDFS
 
 ```sh
-docker compose --profile spark-hadoop up -d --build spark-raw   # after the hadoop profile is up
+docker compose --profile spark build spark-trades   # builds cryptopulse-spark:dev; spark-raw has no build of its own
+docker compose --profile spark-hadoop up -d spark-raw  # after the hadoop profile is up
 docker compose exec namenode hdfs dfs -ls -R /cryptopulse/raw/trades | head
 ```
 
