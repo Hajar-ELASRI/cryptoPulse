@@ -125,6 +125,15 @@ Index: `(run_id, symbol, event_time desc)` and `(run_id, type, event_time desc)`
 4. Is `Decimal128` acceptable for Mossab, or should the API contract expect strings?
 5. Is `trade_symbols` (asset + `USDT`) the right way to link sentiment to trade pairs?
 
+## HDFS and HBase outputs (v1, Ali)
+
+Layout, row keys and owners are in [hadoop-hbase.md](hadoop-hbase.md) sections 3 to 6; this part records what the Spark jobs actually write.
+
+- **Decimal text.** HBase values are UTF-8 text. Decimals are written without exponent and without trailing zeros (`67000.10000000` -> `67000.1`, `100.00000000` -> `100`), so one number always has one spelling. Readers parse them as decimals, never floats.
+- **`history/trades` Parquet** (`symbol=SYM/month=YYYY-MM/`): `event_id`, `trade_id` (long), `price`, `quantity` (`DECIMAL(18,8)`), `quote_volume` (`price × quantity`, `DECIMAL(37,16)`), `event_time` (timestamp, UTC, microseconds kept), `event_ms` (long, epoch milliseconds), `is_buyer_maker`, `is_best_match` (boolean). Partition columns `symbol`, `month`.
+- **HBase `trades_history`**: row key `SYM#<event_ms, 13 digits>#<trade_id, 12 digits>`; family `t`: `price`, `quantity`, `quote_volume`, `is_buyer_maker` and `is_best_match` (`true`/`false`), `event_id`. The key keeps milliseconds; trades of the same millisecond are ordered by `trade_id`. A scan for `[from, to)` uses start row `SYM#<from ms>` and stop row `SYM#<to ms>`.
+- **Replay** reads either MongoDB `trades_history` or HBase `trades_history` (`--source`); the `indicators` and `alerts` it writes are the same documents as above.
+
 ## REST API handoff (Mossab)
 
 The API consumes the Spark field names above, including close-based `change_pct`, explicit `mode`/`run_id` partitions and sentiment `trade_symbols`. Decimal values are serialized as JSON strings; counters remain integers. Lists use JSON arrays. See [api.md](api.md) for routes, filters, replay run discovery, pagination and frontend examples. No market transformations are duplicated in the API. The Spark contract was retrieved from `origin/main` at `2ff9e21` on 24 October 2026; a real end-to-end integration check is still required.
