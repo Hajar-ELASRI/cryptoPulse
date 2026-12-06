@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from cryptopulse_spark import hbase
-from tests.spark.fake_hbase import FakeTable
+from tests.spark.fake_hbase import FakeConnection, FakeTable
 
 T = datetime(2026, 7, 1, 0, 0, 6, 739000)
 
@@ -84,6 +84,22 @@ class ScanTests(unittest.TestCase):
         rows = list(hbase.scan_trades(table, "BTCUSDT", start, end))
         self.assertEqual([r[2] for r in rows], [2, 3, 4])
         self.assertEqual(rows[0], ("binance:BTCUSDT:2", "BTCUSDT", 2, "100.5", "0.01", start))
+
+
+class SessionTests(unittest.TestCase):
+    def test_connection_is_closed_even_on_error(self):
+        closed = []
+
+        class Recording(FakeConnection):
+            def close(self):
+                closed.append(True)
+
+        with hbase.session(settings=None, connect_to=lambda _: Recording()) as connection:
+            connection.table(hbase.TRADES_TABLE).put(b"k", {b"t:price": b"1"})
+        with self.assertRaises(RuntimeError):
+            with hbase.session(settings=None, connect_to=lambda _: Recording()):
+                raise RuntimeError("thrift went away")
+        self.assertEqual(closed, [True, True])
 
 
 if __name__ == "__main__":

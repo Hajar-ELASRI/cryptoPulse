@@ -12,8 +12,13 @@ Writes go through `put_rows`, which takes any iterable of `(row_key, cells)`: th
 from `DataFrame.toLocalIterator()` on the driver (like `mongo_sink`), so the Spark executors
 need no HBase library. The Thrift client (`happybase`) is imported only by `connect`, so the
 key and cell functions can be tested without it.
+
+The HBase Thrift server drops a connection after 60 s without a request
+(`hbase.thrift.server.socket.read.timeout`), so jobs open one with `session` right before
+writing or scanning, never across Spark work.
 """
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Iterable, Iterator
@@ -122,10 +127,21 @@ def history_trade(key, data: dict) -> tuple:
 
 # ---- Thrift access ---------------------------------------------------------------------
 
-def connect(host: str, port: int):
+def connect(settings):
     import happybase  # only in the Spark image, see spark/Dockerfile
 
-    return happybase.Connection(host=host, port=port, timeout=60_000)
+    return happybase.Connection(host=settings.hbase_host, port=settings.hbase_port, timeout=60_000,
+                                transport=settings.hbase_transport, protocol=settings.hbase_protocol)
+
+
+@contextmanager
+def session(settings, connect_to=connect):
+    """A connection for one write or scan, always closed."""
+    connection = connect_to(settings)
+    try:
+        yield connection
+    finally:
+        connection.close()
 
 
 def put_rows(table, rows: Iterable[tuple[bytes, dict]], batch_size: int) -> int:

@@ -16,7 +16,7 @@ import time
 from pyspark.sql import SparkSession, functions as F
 
 from cryptopulse_spark import hbase, history
-from cryptopulse_spark.config import Settings
+from cryptopulse_spark.config import Settings, use_utc
 
 LOG = logging.getLogger("history_load")
 
@@ -46,6 +46,7 @@ def main() -> None:
     parser.add_argument("--skip-hbase", action="store_true", help="only write Parquet")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    use_utc()
 
     settings = Settings.from_env()
     spark = (SparkSession.builder.appName("cryptopulse-history-load")
@@ -62,15 +63,13 @@ def main() -> None:
 
     if not args.skip_hbase:
         trades = history.read_parquet(spark, settings.hdfs_root, args.symbols, args.months)
-        connection = hbase.connect(settings.hbase_host, settings.hbase_port)
-        try:
-            for symbol in args.symbols:
-                for month in args.months:
-                    part = trades.filter((F.col("symbol") == symbol) & (F.col("month") == month))
+        for symbol in args.symbols:
+            for month in args.months:
+                part = trades.filter((F.col("symbol") == symbol) & (F.col("month") == month))
+                # Puts start as soon as the first Parquet rows arrive, so the connection is busy.
+                with hbase.session(settings) as connection:
                     written = load_hbase(part, connection.table(hbase.TRADES_TABLE), settings.hbase_batch_size)
-                    LOG.info("%s %s: %s rows put in %s", symbol, month, written, hbase.TRADES_TABLE)
-        finally:
-            connection.close()
+                LOG.info("%s %s: %s rows put in %s", symbol, month, written, hbase.TRADES_TABLE)
     LOG.info("done in %.1fs", time.monotonic() - began)
 
 

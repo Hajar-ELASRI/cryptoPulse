@@ -112,7 +112,7 @@ This is the table to know for the presentation.
 | HBase `trades_history` | `t:event_id`, and `trade_id` inside the row key | Binance trade `binance:SYM:trade_id` | same value |
 | HBase `trades_history` row key prefix `SYM#` | | HDFS folder `symbol=SYM/` | same split in two systems |
 | HBase `candles` `SYM#1h#yyyyMMddHH` | | the 60 Mongo `indicators` with `run_id=live`, `symbol=SYM`, `window_start` in that hour | same period, computed independently (useful as a cross-check) |
-| HBase `candles` `a:*` | | Mongo `alerts` with `run_id=live`, `symbol`, `event_time` in the period | count |
+| HBase `candles` `a:*` | | Mongo `alerts` with `run_id=live`, `symbol`, and the minute they are about (`window_start`) in the period | count |
 | HBase `candles` `v:quote` (`1d`) | | HDFS `mapreduce/daily_volume/` line with the same key | loaded by ImportTsv |
 | Mongo `alerts.ref_event_id` | | Mongo `trades._id` | reference |
 | Mongo `sentiment.source_event_id` | | Mongo `news._id` or `social_posts._id` | reference |
@@ -151,7 +151,7 @@ Done when: `docker compose --profile hadoop up -d` gives a healthy HDFS, YARN an
 
 Branches: `feature/spark-hdfs-raw`, `feature/spark-hbase-history`, `feature/spark-candles`.
 
-1. Add `happybase` to the Spark image. HBase writes use `foreachPartition` with `table.batch()`.
+1. Add `happybase` to the Spark image. HBase writes use `table.batch()` from the driver (`toLocalIterator`), not `foreachPartition`: the Spark worker runs the plain `apache/spark` image, without happybase or our package. Batch jobs run with `--master 'local[2]'`, like the replay.
 2. New job `jobs/raw_stream.py` (service `spark-raw`): Kafka (all four topics) → HDFS `raw/...` Parquet, partitioned as in section 4, trigger 2 minutes, checkpoint in the existing volume.
 3. New batch job `jobs/history_load.py`: HDFS `history/csv` → `history/trades` Parquet → HBase `trades_history` (row key and columns of section 5). Re-running gives the same rows.
 4. New batch job `jobs/candles.py --interval 1h|1d --start --end`: HDFS trades → HBase `candles` `p:*` and `v:*` (except the MapReduce columns), plus `a:*` counted from Mongo `alerts` (`run_id=live`). Reuse `silver.parse_trades`.

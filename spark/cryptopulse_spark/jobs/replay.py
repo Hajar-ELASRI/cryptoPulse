@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pyspark.sql import SparkSession, functions as F
 
 from cryptopulse_spark import gold, hbase, mongo_sink, silver
-from cryptopulse_spark.config import Settings
+from cryptopulse_spark.config import Settings, use_utc
 
 LOG = logging.getLogger("replay")
 HISTORY_SCHEMA = "event_id string, symbol string, trade_id long, price string, quantity string, event_time timestamp"
@@ -73,6 +73,7 @@ def main() -> None:
     if not args.run_id.startswith("replay-"):
         parser.error("--run-id must start with 'replay-' so live data is never overwritten")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    use_utc()
 
     settings = Settings.from_env()
     params = gold.AlertParams.from_env()
@@ -87,11 +88,11 @@ def main() -> None:
         LOG.info("cleared %s documents of %s from %s", removed, args.run_id, name)
 
     if args.source == "hbase":
-        connection = hbase.connect(settings.hbase_host, settings.hbase_port)
-        table = connection.table(hbase.TRADES_TABLE)
-
         def load(lower, upper):
-            return hbase_rows(table, symbols, lower, upper)
+            # One connection per chunk: Spark and MongoDB work in between would outlast the
+            # Thrift server's idle timeout.
+            with hbase.session(settings) as connection:
+                return hbase_rows(connection.table(hbase.TRADES_TABLE), symbols, lower, upper)
     else:
         def load(lower, upper):
             return mongo_rows(database, symbols, lower, upper)
@@ -114,8 +115,6 @@ def main() -> None:
         cursor = upper
     LOG.info("replay %s (source %s) done in %.1fs: %s trades, %s indicators, %s window alerts, %s large-trade alerts",
              args.run_id, args.source, time.monotonic() - began, *totals)
-    if args.source == "hbase":
-        connection.close()
 
 
 if __name__ == "__main__":
