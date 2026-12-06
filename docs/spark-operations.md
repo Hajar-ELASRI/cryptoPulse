@@ -108,6 +108,18 @@ Plan and schemas: [hadoop-hbase.md](hadoop-hbase.md). These jobs need the `hadoo
 | Binance CSV parsing, Parquet layout | `history.py` |
 | HDFS CSV -> Parquet -> HBase `trades_history` | `jobs/history_load.py` |
 | Replay from HBase | `jobs/replay.py --source hbase` |
+| Kafka -> HDFS raw Parquet | `raw.py`, `jobs/raw_stream.py` (service `spark-raw`) |
+
+### Raw events to HDFS
+
+```sh
+docker compose --profile spark-hadoop up -d --build spark-raw   # after the hadoop profile is up
+docker compose exec namenode hdfs dfs -ls -R /cryptopulse/raw/trades | head
+```
+
+Every message of `crypto-trades`, `crypto-news`, `crypto-social` and `crypto-sentiment` is written as it arrived (`raw` = the JSON text, plus `event_id`, `topic`, `partition`, `offset`, `kafka_time`) under `raw/<topic>/date=YYYY-MM-DD/` and, for trades, `symbol=SYM/`. Nothing is validated or dropped: an invalid message goes to `symbol=UNKNOWN` (or its Kafka day when it has no readable `event_time`), so it can be inspected later. `date` is the day of `event_time`, so a trade at 23:59:59 lands in that day even if Kafka got it after midnight.
+
+The job runs one query per topic with the Spark file sink and its own checkpoint (`raw-trades`, `raw-news`, …): a restart neither loses nor repeats a batch, because a batch's files only count once they are in the folder's `_spark_metadata` log. Read the folders with `spark.read.parquet(".../raw/trades")` (the whole folder, so that log is used), not single files. The trigger is 2 minutes (`RAW_TRIGGER`) so HDFS gets fewer, bigger files; `--once` copies what is in Kafka and stops.
 
 ### Load a month of history
 
@@ -189,7 +201,7 @@ services:
 ## Limits
 
 - Micro-batches are collected on the driver and bulk-written with pymongo. `SPARK_MAX_OFFSETS_PER_TRIGGER` (default 50000) bounds batch size; this is enough for the live Binance feed of two symbols but is not a distributed sink.
-- The worker has 3 cores and 2 GB: each of the three streaming jobs (trades, indicators, editorial) asks for 1 core and 512 MB, so all three run at once. With fewer cores the last job submitted waits forever with "Initial job has not accepted any resources".
+- The worker has 4 cores and 3 GB: each of the four streaming jobs (trades, indicators, editorial, raw) asks for 1 core and 512 MB, so all four run at once. With fewer cores the last job submitted waits forever with "Initial job has not accepted any resources".
 - The master and worker restart automatically (`restart: unless-stopped`); a job started while the master is down retries through its own restart policy.
 - The job runs as root in its container so it can write the checkpoint volume. The worker mounts the same volume (also as root): executors write the streaming state store there, and without it a recreated worker loses that state and the job fails with `Error reading delta file .../state/...`. If that already happened, stop the job, remove its checkpoint directory and start it again; Mongo upserts make the reprocessing idempotent.
 - Dedup state is bounded by the watermark: a duplicate arriving later than that may be processed again, but the upsert on `_id = event_id` still leaves one document.
