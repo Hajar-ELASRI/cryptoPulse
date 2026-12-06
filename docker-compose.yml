@@ -228,6 +228,8 @@ services:
       - --packages=org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9
       - --conf=spark.jars.ivy=/tmp/ivy
       - --conf=spark.driver.host=spark-raw
+      # Executors on spark-worker write HDFS as this user too (the driver gets it from .env).
+      - --conf=spark.executorEnv.HADOOP_USER_NAME=${HADOOP_USER_NAME:-hadoop}
       - --conf=spark.executor.memory=512m
       - --conf=spark.cores.max=1
       - --conf=spark.sql.shuffle.partitions=4

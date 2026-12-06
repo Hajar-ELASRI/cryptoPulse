@@ -119,6 +119,8 @@ docker compose exec namenode hdfs dfs -ls -R /cryptopulse/raw/trades | head
 
 Every message of `crypto-trades`, `crypto-news`, `crypto-social` and `crypto-sentiment` is written as it arrived (`raw` = the JSON text, plus `event_id`, `topic`, `partition`, `offset`, `kafka_time`) under `raw/<topic>/date=YYYY-MM-DD/` and, for trades, `symbol=SYM/`. Nothing is validated or dropped: an invalid message goes to `symbol=UNKNOWN` (or its Kafka day when it has no readable `event_time`), so it can be inspected later. `date` is the day of `event_time`, so a trade at 23:59:59 lands in that day even if Kafka got it after midnight.
 
+HDFS checks permissions by user name: the driver (from `.env`) and the executors (`spark.executorEnv`) both act as `HADOOP_USER_NAME` (default `hadoop`), which must be allowed to write `/cryptopulse`. The batch jobs below use the same variable. Agree on that user with whoever runs `hadoop-init`.
+
 The job runs one query per topic with the Spark file sink and its own checkpoint (`raw-trades`, `raw-news`, …): a restart neither loses nor repeats a batch, because a batch's files only count once they are in the folder's `_spark_metadata` log. Read the folders with `spark.read.parquet(".../raw/trades")` (the whole folder, so that log is used), not single files. The trigger is 2 minutes (`RAW_TRIGGER`) so HDFS gets fewer, bigger files; `--once` copies what is in Kafka and stops.
 
 ### Load a month of history
