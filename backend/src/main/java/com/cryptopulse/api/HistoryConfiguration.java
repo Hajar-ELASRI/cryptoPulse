@@ -30,6 +30,8 @@ class HistoryConfiguration {
         config.setInt("hbase.rpc.timeout", 3_000);
         config.setInt("hbase.client.retries.number", 2);
         config.setInt("zookeeper.session.timeout", 5_000);
+        // Let HBase retry the operation without adding a retry loop to each ZooKeeper lookup.
+        config.setInt("zookeeper.recovery.retry", 0);
         return ConnectionFactory.createConnection(config);
     }
 

@@ -23,11 +23,16 @@ management:
   endpoint:
     health:
       show-details: never
+      show-components: always
       probes:
         enabled: true
       group:
+        liveness:
+          include: livenessState
+          show-components: never
         readiness:
           include: readinessState,mongo
+          show-components: never
 api:
   cors-origins: ${API_CORS_ORIGINS:http://localhost:5173,http://localhost:3000}
   history:
