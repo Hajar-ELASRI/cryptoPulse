@@ -355,3 +355,22 @@ code.cmd { display: block; white-space: pre-wrap; word-break: break-all; font-fa
 .site-foot { margin-top: auto; border-top: 1px solid var(--color-border); padding: var(--space-2xl) 0; font-size: 0.875rem; color: var(--color-muted-foreground); }
 .site-foot .wrap { display: flex; justify-content: space-between; gap: var(--space-lg); flex-wrap: wrap; }
 @media (max-width: 640px) { .wrap { padding: 0 var(--space-xl); } }
+
+/* ---------- History (HBase) ---------- */
+/* The row-key range a request scans: the HBase design, shown where the data appears. */
+.scan { margin: 0 0 var(--space-lg); font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-foreground); overflow-wrap: anywhere; }
+.scan-verb { color: var(--color-muted-foreground); }
+.scan-table { color: var(--color-primary); }
+.rowkey { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-muted-foreground); white-space: nowrap; }
+.trades-wrap { max-height: 440px; overflow: auto; }
+.trades-wrap thead th { position: sticky; top: 0; background: var(--color-card); }
+tr[aria-selected="true"] td { background: var(--color-primary-soft); }
+.btn-link { background: none; border: 0; padding: 0; min-height: 0; color: var(--color-primary); font-weight: 500; font-size: 0.8125rem; white-space: nowrap; }
+.btn-link:hover { text-decoration: underline; }
+
+/* Landing: the live path and the history path, one numbered row each. */
+.lanes { display: flex; flex-direction: column; gap: var(--space-3xl); }
+.lane-head { display: flex; align-items: baseline; gap: var(--space-lg); flex-wrap: wrap; margin-bottom: var(--space-xl); }
+.lane-head h3 { font-size: 1.0625rem; font-weight: 600; }
+.lane-head p { margin: 0; color: var(--color-muted-foreground); font-size: 0.9375rem; }
+.lane-batch .flow li::before { border-style: dashed; }

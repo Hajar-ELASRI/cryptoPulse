@@ -1,6 +1,6 @@
 # CryptoPulse dashboard (Mohammed)
 
-React (Vite) front end of the project: a **landing page** (`/`) that presents CryptoPulse with the live price, and the **dashboard** (`/app/...`) with five views: **Live, Alerts, Sentiment, Analytics, Replay**. It only reads Mossab's API. It never connects to MongoDB or Kafka and never recalculates indicators or alerts.
+React (Vite) front end of the project: a **landing page** (`/`) that presents CryptoPulse with the live price, and the **dashboard** (`/app/...`) with six views: **Live, Alerts, Sentiment, Analytics, Replay, History**. It only reads Mossab's API. It never connects to MongoDB, Kafka, HDFS or HBase and never recalculates indicators or alerts.
 
 ## Run
 
@@ -25,6 +25,7 @@ Older links such as `/live?symbol=ETHUSDT` redirect to `/app/live?symbol=ETHUSDT
 | `VITE_API_URL` | `http://localhost:8081` | API base URL without `/api` (port confirmed in `docs/api.md`; Spark UI uses 8080). |
 | `VITE_REFRESH_MS` | `30000` | Polling interval of Live, Alerts and Sentiment. |
 | `VITE_SYMBOLS` | `BTCUSDT,ETHUSDT` | Symbols offered in the pickers. |
+| `VITE_HISTORY_MONTH` | `2026-07` | Month loaded into HDFS/HBase; the History page opens on it. |
 
 ## Demo data vs real data
 
@@ -41,10 +42,10 @@ To switch to the real API: set `VITE_USE_MOCKS=false` (and `VITE_API_URL` if not
 ```
 src/
   api/          http.js (fetch, errors, lists) · index.js (routes, mock switch)
-  mocks/        server.js (filters fixtures like the API would) · fixtures/*.json
+  mocks/        server.js (filters fixtures like the API would) · fixtures/*.json · history.js (seeded HBase candles and trades)
   lib/          format.js (numbers, %, UTC/local dates) · useApi.js (loading/error/polling, pause) · settings.jsx (time zone, theme, pause, URL filters) · nav.js (page list)
-  components/   ui.jsx (states, stats, pickers, theme toggle) · MarketCharts.jsx · AlertList.jsx · Icons.jsx
-  pages/        Landing · Live · Alerts · Sentiment · Analytics · Replay
+  components/   ui.jsx (states, stats, pickers, theme toggle) · MarketCharts.jsx · CandleChart.jsx · AlertList.jsx · Icons.jsx
+  pages/        Landing · Live · Alerts · Sentiment · Analytics · Replay · History
 design-system/  colours, fonts, spacing and rules for both themes (MASTER.md)
 ```
 
@@ -55,4 +56,5 @@ See `design-system/cryptopulse/MASTER.md`. Two themes, "night" (graphite, periwi
 ## Not done yet
 
 - Real API integration (waits for Mossab's routes, brief task 8).
+- History on the real API: waits for `/api/history/candles` and `/api/history/trades` (shape in `docs/dashboard-api-needs.md` §6).
 - SSE (polling every 30 s is used instead).

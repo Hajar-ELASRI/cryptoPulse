@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 960" role="img" aria-label="Data map of CryptoPulse. The trade event_id is the Kafka key of crypto-trades, the _id of MongoDB trades, a column of HDFS raw/trades and t:event_id in HBase trades_history. HDFS raw offsets give trades_rejected._id. HBase row keys start with the symbol like the HDFS symbol= folders. HBase candles are compared with MongoDB indicators, count MongoDB alerts in a:*, and receive daily volume from the MapReduce output through ImportTsv. replay.py --source hbase builds replay indicators from trades_history." class="datamap">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker>
+<marker id="ah-s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 z" class="mk"/></marker>
+<marker id="ah-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" class="mk acc"/></marker>
+<marker id="ah-acc-s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 z" class="mk acc"/></marker>
+</defs>
+<text x="40" y="40" class="t-title-lg" text-anchor="start">CryptoPulse data map</text>
+<text x="40" y="58" class="t-sub t-intro" text-anchor="start">Which field in one store points to which field in another (docs/hadoop-hbase.md §6)</text>
+<line x1="900" y1="36" x2="936" y2="36" class="ln acc"/>
+<text x="944" y="40" class="lbl" text-anchor="start">same event_id value</text>
+<line x1="1080" y1="36" x2="1116" y2="36" class="ln"/>
+<text x="1124" y="40" class="lbl" text-anchor="start">written or loaded from</text>
+<line x1="1270" y1="36" x2="1306" y2="36" class="ln dash"/>
+<text x="1314" y="40" class="lbl" text-anchor="start">same period, compared</text>
+<text x="900" y="58" class="lbl" text-anchor="start">Inside MongoDB a field names the document it refers to (→); the application follows it.</text>
+<rect x="40" y="70" width="360" height="330" rx="14" class="panel"/>
+<text x="60" y="98"><tspan class="t-head">Kafka</tspan><tspan class="t-sub" dx="10">transport, a few days</tspan></text>
+<g data-node="k-trades" tabindex="0" role="button" aria-label="crypto-trades">
+<rect x="60" y="110" width="320" height="62" rx="8" class="card"/>
+<text x="72" y="129" class="t-title" text-anchor="start">crypto-trades</text>
+<text x="72" y="146" class="t-key acc" text-anchor="start">key = event_id</text>
+<text x="72" y="162" class="t-key" text-anchor="start">binance:SYM:trade_id</text>
+</g>
+<g data-node="k-news" tabindex="0" role="button" aria-label="crypto-news">
+<rect x="60" y="180" width="320" height="62" rx="8" class="card"/>
+<text x="72" y="199" class="t-title" text-anchor="start">crypto-news</text>
+<text x="72" y="216" class="t-key" text-anchor="start">key = rss:&lt;sha256 of url&gt;</text>
+<text x="72" y="232" class="t-field" text-anchor="start">title · summary · url</text>
+</g>
+<g data-node="k-social" tabindex="0" role="button" aria-label="crypto-social">
+<rect x="60" y="250" width="320" height="62" rx="8" class="card"/>
+<text x="72" y="269" class="t-title" text-anchor="start">crypto-social</text>
+<text x="72" y="286" class="t-key" text-anchor="start">key = reddit:&lt;post_id&gt;</text>
+<text x="72" y="302" class="t-field" text-anchor="start">subreddit · title · score</text>
+</g>
+<g data-node="k-sent" tabindex="0" role="button" aria-label="crypto-sentiment">
+<rect x="60" y="320" width="320" height="62" rx="8" class="card"/>
+<text x="72" y="339" class="t-title" text-anchor="start">crypto-sentiment</text>
+<text x="72" y="356" class="t-key" text-anchor="start">key = sentiment:&lt;source_event_id&gt;</text>
+<text x="72" y="372" class="t-field" text-anchor="start">label · score · symbols</text>
+</g>
+<rect x="40" y="540" width="360" height="410" rx="14" class="panel"/>
+<text x="60" y="568"><tspan class="t-head">HDFS</tspan><tspan class="t-sub" dx="10">source of truth, append-only</tspan></text>
+<g data-node="h-raw" tabindex="0" role="button" aria-label="/raw/trades/date=…/symbol=…/">
+<rect x="60" y="584" width="320" height="64" rx="8" class="card"/>
+<text x="72" y="603" class="t-title" text-anchor="start">/raw/trades/date=…/symbol=…/</text>
+<text x="72" y="620" class="t-key acc" text-anchor="start">event_id</text>
+<text x="72" y="636" class="t-field" text-anchor="start">topic · partition · offset · raw (JSON)</text>
+</g>
+<g data-node="h-rawo" tabindex="0" role="button" aria-label="/raw/news · social · sentiment/">
+<rect x="60" y="656" width="320" height="44" rx="8" class="card"/>
+<text x="72" y="675" class="t-title" text-anchor="start">/raw/news · social · sentiment/</text>
+<text x="72" y="692" class="t-field" text-anchor="start">same columns as raw/trades</text>
+</g>
+<g data-node="h-arch" tabindex="0" role="button" aria-label="/history/archives/SYM-trades-YYYY-MM.zip">
+<rect x="60" y="708" width="320" height="44" rx="8" class="card"/>
+<text x="72" y="727" class="t-title" text-anchor="start">/history/archives/SYM-trades-YYYY-MM.zip</text>
+<text x="72" y="744" class="t-field" text-anchor="start">Binance monthly archive, as downloaded</text>
+</g>
+<g data-node="h-csv" tabindex="0" role="button" aria-label="/history/csv/symbol=SYM/">
+<rect x="60" y="760" width="320" height="44" rx="8" class="card"/>
+<text x="72" y="779" class="t-title" text-anchor="start">/history/csv/symbol=SYM/</text>
+<text x="72" y="796" class="t-field" text-anchor="start">csv.gz copy, read by MapReduce and history_load</text>
+</g>
+<g data-node="h-trades" tabindex="0" role="button" aria-label="/history/trades/symbol=…/month=…/">
+<rect x="60" y="812" width="320" height="44" rx="8" class="card"/>
+<text x="72" y="831" class="t-title" text-anchor="start">/history/trades/symbol=…/month=…/</text>
+<text x="72" y="848" class="t-field" text-anchor="start">Parquet, typed trades</text>
+</g>
+<g data-node="h-dv" tabindex="0" role="button" aria-label="/mapreduce/daily_volume/run=…/">
+<rect x="60" y="864" width="320" height="64" rx="8" class="card"/>
+<text x="72" y="883" class="t-title" text-anchor="start">/mapreduce/daily_volume/run=…/</text>
+<text x="72" y="900" class="t-key" text-anchor="start">SYM#1d#yyyyMMdd ⇥ quote ⇥ count</text>
+<text x="72" y="916" class="t-field" text-anchor="start">MapReduce on YARN: sum per symbol and day</text>
+</g>
+<rect x="600" y="70" width="800" height="390" rx="14" class="panel"/>
+<text x="620" y="98"><tspan class="t-head">MongoDB</tspan><tspan class="t-sub" dx="10">live serving store</tspan></text>
+<g data-node="m-news" tabindex="0" role="button" aria-label="news">
+<rect x="620" y="120" width="242" height="106" rx="8" class="card"/>
+<text x="632" y="139" class="t-title" text-anchor="start">news</text>
+<text x="632" y="156" class="t-key" text-anchor="start">_id = rss:&lt;sha256 of url&gt;</text>
+<text x="632" y="172" class="t-field" text-anchor="start">title · url · event_time</text>
+</g>
+<g data-node="m-social" tabindex="0" role="button" aria-label="social_posts">
+<rect x="878" y="120" width="242" height="106" rx="8" class="card"/>
+<text x="890" y="139" class="t-title" text-anchor="start">social_posts</text>
+<text x="890" y="156" class="t-key" text-anchor="start">_id = reddit:&lt;post_id&gt;</text>
+<text x="890" y="172" class="t-field" text-anchor="start">subreddit · title · score</text>
+</g>
+<g data-node="m-sent" tabindex="0" role="button" aria-label="sentiment">
+<rect x="1136" y="120" width="242" height="106" rx="8" class="card"/>
+<text x="1148" y="139" class="t-title" text-anchor="start">sentiment</text>
+<text x="1148" y="156" class="t-key" text-anchor="start">source_event_id →</text>
+<text x="1148" y="172" class="t-field" text-anchor="start">   news._id or social_posts._id</text>
+<text x="1148" y="188" class="t-key" text-anchor="start">trade_symbols → indicators.symbol</text>
+<text x="1148" y="204" class="t-field" text-anchor="start">label · score</text>
+</g>
+<g data-node="m-rej" tabindex="0" role="button" aria-label="trades_rejected">
+<rect x="620" y="262" width="178" height="178" rx="8" class="card"/>
+<text x="632" y="281" class="t-title" text-anchor="start">trades_rejected</text>
+<text x="632" y="298" class="t-key" text-anchor="start">_id = topic:</text>
+<text x="632" y="314" class="t-key" text-anchor="start">partition:offset</text>
+<text x="632" y="330" class="t-field" text-anchor="start">reason · raw</text>
+</g>
+<g data-node="m-trades" tabindex="0" role="button" aria-label="trades">
+<rect x="814" y="262" width="178" height="178" rx="8" class="card"/>
+<text x="826" y="281" class="t-title" text-anchor="start">trades</text>
+<text x="826" y="298" class="t-key acc" text-anchor="start">_id = event_id</text>
+<text x="826" y="314" class="t-key" text-anchor="start">binance:SYM:trade_id</text>
+<text x="826" y="330" class="t-field" text-anchor="start">price · quantity</text>
+<text x="826" y="346" class="t-field" text-anchor="start">event_time</text>
+</g>
+<g data-node="m-ind" tabindex="0" role="button" aria-label="indicators">
+<rect x="1008" y="262" width="178" height="178" rx="8" class="card"/>
+<text x="1020" y="281" class="t-title" text-anchor="start">indicators</text>
+<text x="1020" y="298" class="t-key" text-anchor="start">_id = run_id:symbol:</text>
+<text x="1020" y="314" class="t-key" text-anchor="start">window_start</text>
+<text x="1020" y="330" class="t-field" text-anchor="start">run_id = live</text>
+<text x="1020" y="346" class="t-field" text-anchor="start">or replay-…</text>
+<text x="1020" y="362" class="t-field" text-anchor="start">one row per minute</text>
+</g>
+<g data-node="m-alerts" tabindex="0" role="button" aria-label="alerts">
+<rect x="1202" y="262" width="178" height="178" rx="8" class="card"/>
+<text x="1214" y="281" class="t-title" text-anchor="start">alerts</text>
+<text x="1214" y="298" class="t-key" text-anchor="start">ref_event_id →</text>
+<text x="1214" y="314" class="t-field" text-anchor="start">trades._id</text>
+<text x="1214" y="330" class="t-field" text-anchor="start">run_id · symbol · type</text>
+<text x="1214" y="346" class="t-field" text-anchor="start">event_time</text>
+</g>
+<rect x="600" y="620" width="800" height="330" rx="14" class="panel"/>
+<text x="620" y="648"><tspan class="t-head">HBase</tspan><tspan class="t-sub" dx="10">history, read by symbol and time range</tspan></text>
+<g data-node="b-th" tabindex="0" role="button" aria-label="trades_history">
+<rect x="620" y="670" width="470" height="190" rx="8" class="card"/>
+<text x="632" y="689" class="t-title" text-anchor="start">trades_history</text>
+<text x="632" y="706" class="t-key" text-anchor="start">row key = SYM#&lt;epoch_ms 13 digits&gt;#&lt;trade_id 12 digits&gt;</text>
+<text x="632" y="722" class="t-field" text-anchor="start">BTCUSDT#1751328006739#000123456789</text>
+<text x="632" y="738" class="t-field" text-anchor="start"></text>
+<text x="632" y="754" class="t-key" text-anchor="start">family t:</text>
+<text x="632" y="770" class="t-key acc" text-anchor="start">t:event_id = binance:SYM:trade_id</text>
+<text x="632" y="786" class="t-field" text-anchor="start">t:price · t:quantity · t:quote_volume</text>
+<text x="632" y="802" class="t-field" text-anchor="start">t:is_buyer_maker · t:is_best_match</text>
+<text x="632" y="818" class="t-field" text-anchor="start"></text>
+<text x="632" y="834" class="t-key" text-anchor="start">scan SYM#&lt;t0&gt; → SYM#&lt;t1&gt;</text>
+</g>
+<g data-node="b-candles" tabindex="0" role="button" aria-label="candles">
+<rect x="1106" y="670" width="274" height="190" rx="8" class="card"/>
+<text x="1118" y="689" class="t-title" text-anchor="start">candles</text>
+<text x="1118" y="706" class="t-key" text-anchor="start">row key = SYM#1h#yyyyMMddHH</text>
+<text x="1118" y="722" class="t-key" text-anchor="start">or SYM#1d#yyyyMMdd</text>
+<text x="1118" y="738" class="t-field" text-anchor="start"></text>
+<text x="1118" y="754" class="t-field" text-anchor="start">p: open · high · low · close</text>
+<text x="1118" y="770" class="t-field" text-anchor="start">v: base · quote · trades</text>
+<text x="1118" y="786" class="t-field" text-anchor="start">a: volume_spike · price_move</text>
+<text x="1118" y="802" class="t-field" text-anchor="start">   · large_trade (counts)</text>
+<text x="1118" y="818" class="t-field" text-anchor="start"></text>
+<text x="1118" y="834" class="t-key" text-anchor="start">scan SYM#1h#&lt;from&gt; → &lt;to&gt;</text>
+</g>
+<g data-link="M" tabindex="0" role="button" aria-label="link M"><path d="M60 782 L50 782 L50 896 L60 896" class="hit"/><path d="M60 782 L50 782 L50 896 L60 896" class="ln" marker-end="url(#ah)"/></g>
+<g data-link="A" tabindex="0" role="button" aria-label="link A"><path d="M380 141 L540 141 L540 244 L903 244 L903 262" class="hit"/><path d="M380 141 L540 141 L540 244 L903 244 L903 262" class="ln acc" marker-end="url(#ah-acc)"/></g>
+<text x="392" y="133" class="lbl acc" text-anchor="start" data-link="A">key = trades._id</text>
+<g data-link="B" tabindex="0" role="button" aria-label="link B"><path d="M220 400 L220 540" class="hit"/><path d="M220 400 L220 540" class="ln" marker-end="url(#ah)"/></g>
+<text x="212" y="462" class="lbl" text-anchor="end" data-link="B">Spark raw_stream</text>
+<text x="212" y="476" class="lbl" text-anchor="end" data-link="B">every 2 min,</text>
+<text x="212" y="490" class="lbl" text-anchor="end" data-link="B">all four topics</text>
+<text x="228" y="476" class="lbl acc" text-anchor="start" data-link="B">event_id kept</text>
+<g data-link="D" tabindex="0" role="button" aria-label="link D"><path d="M380 606 L560 606 L560 351 L620 351" class="hit"/><path d="M380 606 L560 606 L560 351 L620 351" class="ln" marker-end="url(#ah)"/></g>
+<text x="552" y="404" class="lbl" text-anchor="end" data-link="D">topic:partition:offset</text>
+<text x="552" y="418" class="lbl" text-anchor="end" data-link="D">= trades_rejected._id</text>
+<g data-link="C" tabindex="0" role="button" aria-label="link C"><path d="M380 632 L580 632 L580 482 L850 482 L850 440" class="hit"/><path d="M380 632 L580 632 L580 482 L850 482 L850 440" class="ln acc" marker-end="url(#ah-acc)"/></g>
+<text x="596" y="476" class="lbl acc" text-anchor="start" data-link="C">event_id = trades._id</text>
+<g data-link="H" tabindex="0" role="button" aria-label="link H"><path d="M903 440 L903 670" class="hit"/><path d="M903 440 L903 670" class="ln acc" marker-end="url(#ah-acc)" marker-start="url(#ah-acc-s)"/></g>
+<text x="911" y="540" class="lbl acc" text-anchor="start" data-link="H">t:event_id = _id</text>
+<text x="911" y="554" class="lbl acc" text-anchor="start" data-link="H">same trade id</text>
+<g data-link="K" tabindex="0" role="button" aria-label="link K"><path d="M1050 670 L1050 440" class="hit"/><path d="M1050 670 L1050 440" class="ln" marker-end="url(#ah)"/></g>
+<text x="1058" y="540" class="lbl" text-anchor="start" data-link="K">replay.py</text>
+<text x="1058" y="554" class="lbl" text-anchor="start" data-link="K">--source hbase</text>
+<text x="1058" y="568" class="lbl" text-anchor="start" data-link="K">→ run_id replay-…</text>
+<g data-link="I" tabindex="0" role="button" aria-label="link I"><path d="M1150 670 L1150 440" class="hit"/><path d="M1150 670 L1150 440" class="ln dash" marker-end="url(#ah)" marker-start="url(#ah-s)"/></g>
+<text x="1158" y="540" class="lbl" text-anchor="start" data-link="I">1 h candle =</text>
+<text x="1158" y="554" class="lbl" text-anchor="start" data-link="I">60 live minutes</text>
+<g data-link="J" tabindex="0" role="button" aria-label="link J"><path d="M1291 440 L1291 670" class="hit"/><path d="M1291 440 L1291 670" class="ln" marker-end="url(#ah)"/></g>
+<text x="1299" y="540" class="lbl" text-anchor="start" data-link="J">counted into a:*</text>
+<text x="1299" y="554" class="lbl" text-anchor="start" data-link="J">run_id = live</text>
+<g data-link="E" tabindex="0" role="button" aria-label="link E"><path d="M380 826 L620 826" class="hit"/><path d="M380 826 L620 826" class="ln" marker-end="url(#ah)"/></g>
+<text x="396" y="806" class="lbl" text-anchor="start" data-link="E">Spark history_load</text>
+<text x="396" y="820" class="lbl" text-anchor="start" data-link="E">symbol=SYM/ → row key SYM#</text>
+<g data-link="G" tabindex="0" role="button" aria-label="link G"><path d="M380 848 L500 848 L500 890 L1243 890 L1243 860" class="hit"/><path d="M380 848 L500 848 L500 890 L1243 890 L1243 860" class="ln" marker-end="url(#ah)"/></g>
+<text x="516" y="884" class="lbl" text-anchor="start" data-link="G">Spark candles job → p:* · v:* (1 h and 1 d)</text>
+<g data-link="F" tabindex="0" role="button" aria-label="link F"><path d="M380 896 L460 896 L460 920 L1330 920 L1330 860" class="hit"/><path d="M380 896 L460 896 L460 920 L1330 920 L1330 860" class="ln" marker-end="url(#ah)"/></g>
+<text x="516" y="914" class="lbl" text-anchor="start" data-link="F">ImportTsv → v:quote · v:trades of the 1 d rows, same row key</text>
+</svg>
