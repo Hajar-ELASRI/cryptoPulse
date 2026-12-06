@@ -15,6 +15,8 @@ function Candle({ x, y, width, height, payload }) {
   const top = Math.min(y, y + height);
   const h = Math.abs(height);
   const { high, low, open, close } = payload;
+  // The real API sends null prices when Spark has not filled a candle yet (only MapReduce volume).
+  if ([high, low, open, close].some((v) => v == null)) return null;
   const at = (v) => (high === low ? top + h / 2 : top + ((high - v) / (high - low)) * h);
   const up = close >= open;
   const color = up ? "var(--color-up)" : "var(--color-down)";
