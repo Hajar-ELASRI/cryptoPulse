@@ -4,8 +4,13 @@ Output goes to `indicators` and `alerts` under its own `run_id` (`replay-<name>`
 `mode: "replay"`, never mixed with live data. Re-running with the same run id first
 removes that run's documents, so the result is reproducible.
 
+`--source` picks where the trades come from: MongoDB `trades_history` (default) or the HBase
+table `trades_history`, read by row-key range scans (docs/hadoop-hbase.md section 7).
+
 Example:
   replay.py --run-id replay-btc-demo --symbols BTCUSDT \
+      --start 2026-07-01T00:00:00Z --end 2026-07-01T06:00:00Z
+  replay.py --run-id replay-btc-demo-hbase --source hbase --symbols BTCUSDT \
       --start 2026-07-01T00:00:00Z --end 2026-07-01T06:00:00Z
 """
 
@@ -16,8 +21,8 @@ from datetime import datetime, timedelta, timezone
 
 from pyspark.sql import SparkSession, functions as F
 
-from cryptopulse_spark import gold, mongo_sink, silver
-from cryptopulse_spark.config import Settings
+from cryptopulse_spark import gold, hbase, mongo_sink, silver
+from cryptopulse_spark.config import Settings, use_utc
 
 LOG = logging.getLogger("replay")
 HISTORY_SCHEMA = "event_id string, symbol string, trade_id long, price string, quantity string, event_time timestamp"
@@ -36,6 +41,17 @@ def history_row(d):
     return (d["event_id"], d["symbol"], int(d["trade_id"]), str(d["price"]), str(d["quantity"]), d["event_time"])
 
 
+def mongo_rows(database, symbols, start, end) -> list[tuple]:
+    return [history_row(d) for d in database["trades_history"].find(
+        {"symbol": {"$in": symbols}, "event_time": {"$gte": start, "$lt": end}},
+        {"event_id": 1, "symbol": 1, "trade_id": 1, "price": 1, "quantity": 1, "event_time": 1})]
+
+
+def hbase_rows(table, symbols, start, end) -> list[tuple]:
+    """One range scan per symbol: `SYM#<start ms>` up to `SYM#<end ms>` (exclusive)."""
+    return [row for symbol in symbols for row in hbase.scan_trades(table, symbol, start, end)]
+
+
 def history_trades(df):
     """`trades_history` rows in the same shape the Silver job produces."""
     typed = (df.withColumn("price", F.col("price").cast(silver.DECIMAL))
@@ -51,10 +67,13 @@ def main() -> None:
     parser.add_argument("--start", required=True, help="inclusive UTC time, e.g. 2026-07-01T00:00:00Z")
     parser.add_argument("--end", required=True, help="exclusive UTC time")
     parser.add_argument("--chunk-minutes", type=int, default=30, help="minutes of trades loaded at once")
+    parser.add_argument("--source", choices=["mongo", "hbase"], default="mongo",
+                        help="trades_history in MongoDB (default) or in HBase")
     args = parser.parse_args()
     if not args.run_id.startswith("replay-"):
         parser.error("--run-id must start with 'replay-' so live data is never overwritten")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    use_utc()
 
     settings = Settings.from_env()
     params = gold.AlertParams.from_env()
@@ -68,14 +87,21 @@ def main() -> None:
         removed = database[name].delete_many({"run_id": args.run_id}).deleted_count
         LOG.info("cleared %s documents of %s from %s", removed, args.run_id, name)
 
+    if args.source == "hbase":
+        def load(lower, upper):
+            # One connection per chunk: Spark and MongoDB work in between would outlast the
+            # Thrift server's idle timeout.
+            with hbase.session(settings) as connection:
+                return hbase_rows(connection.table(hbase.TRADES_TABLE), symbols, lower, upper)
+    else:
+        def load(lower, upper):
+            return mongo_rows(database, symbols, lower, upper)
+
     cursor, totals = start, [0, 0, 0, 0]
     began = time.monotonic()
     while cursor < end:
         upper = min(cursor + timedelta(minutes=args.chunk_minutes), end)
-        rows = [history_row(d)
-                for d in database["trades_history"].find(
-                    {"symbol": {"$in": symbols}, "event_time": {"$gte": cursor, "$lt": upper}},
-                    {"event_id": 1, "symbol": 1, "trade_id": 1, "price": 1, "quantity": 1, "event_time": 1})]
+        rows = load(cursor, upper)
         if rows:
             trades = history_trades(spark.createDataFrame(rows, HISTORY_SCHEMA)).cache()
             now = datetime.utcnow()
@@ -87,8 +113,8 @@ def main() -> None:
             trades.unpersist()
         LOG.info("%s -> %s: %s trades", cursor.isoformat(), upper.isoformat(), len(rows))
         cursor = upper
-    LOG.info("replay %s done in %.1fs: %s trades, %s indicators, %s window alerts, %s large-trade alerts",
-             args.run_id, time.monotonic() - began, *totals)
+    LOG.info("replay %s (source %s) done in %.1fs: %s trades, %s indicators, %s window alerts, %s large-trade alerts",
+             args.run_id, args.source, time.monotonic() - began, *totals)
 
 
 if __name__ == "__main__":

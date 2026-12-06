@@ -98,7 +98,62 @@ docker compose exec mongo mongosh --quiet crypto_pulse --eval 'db.sentiment.find
 
 Checked on a live run: 55 RSS articles and 55 sentiment events became 55 `news` and 55 `sentiment` documents with none rejected. No Reddit data was available (no credentials), so `social_posts` is covered by unit tests only.
 
-### Tests
+## History in HDFS and HBase
+
+Plan and schemas: [hadoop-hbase.md](hadoop-hbase.md). These jobs need the `hadoop` Compose profile (HDFS and HBase, Hajar) and run in the Spark image like the replay, with `--master 'local[2]'`. Settings: `HDFS_ROOT` (default `hdfs://namenode:8020/cryptopulse`), `HBASE_THRIFT_HOST` (`hbase-thrift`), `HBASE_THRIFT_PORT` (9090), `HBASE_BATCH_SIZE` (1000).
+
+| Piece | Where |
+|---|---|
+| Row keys, decimal text, Thrift writes and scans | `hbase.py` |
+| Binance CSV parsing, Parquet layout | `history.py` |
+| HDFS CSV -> Parquet -> HBase `trades_history` | `jobs/history_load.py` |
+| Replay from HBase | `jobs/replay.py --source hbase` |
+
+### Load a month of history
+
+`scripts/historical_loader.py` puts `SYM-trades-YYYY-MM.csv.gz` under `history/csv/symbol=SYM/`. Then:
+
+```sh
+docker compose --profile spark run --rm --no-deps spark-trades /opt/spark/bin/spark-submit \
+  --master 'local[2]' --conf spark.sql.shuffle.partitions=4 \
+  /opt/cryptopulse/cryptopulse_spark/jobs/history_load.py --symbols BTCUSDT --months 2026-07
+```
+
+The job logs how many CSV rows were valid or rejected and why (`invalid_price`, `non_positive_quantity`, `invalid_boolean`, ...). A trade id over 12 digits (`invalid_trade_id`) or a time over 13 digits of milliseconds (`bad_timestamp`) is rejected too, since it would not fit the row key. Rejected rows are not stored: the original line stays in the CSV. Valid rows are written to `history/trades/symbol=SYM/month=YYYY-MM/` (that partition is replaced, the others are kept), then put into HBase. Re-running a month writes the same row keys, so HBase does not grow. `--skip-hbase` stops after Parquet; `--skip-parquet` reloads HBase from the Parquet already in HDFS.
+
+Row key `SYM#<epoch ms, 13 digits>#<trade_id, 12 digits>`; family `t`: `price`, `quantity`, `quote_volume`, `is_buyer_maker`, `is_best_match`, `event_id`. Decimals are stored as text without trailing zeros (`67000.10000000` becomes `67000.1`). Binance times after 2025 are microseconds; the key keeps milliseconds, and the trade id orders trades of the same millisecond.
+
+HBase is written from the Spark driver (`toLocalIterator`, batches of `HBASE_BATCH_SIZE`), like the MongoDB writes, so the Spark worker needs no HBase library. Each batch opens its own Thrift connection, because the server drops one after 60 s without a request. It is a single writer: a full BTCUSDT month (tens of millions of trades) takes a while, so start with one month.
+
+Check in `hbase shell` (`docker compose exec hbase-master hbase shell`):
+
+```text
+count 'trades_history', INTERVAL => 1000000
+scan 'trades_history', {STARTROW => 'BTCUSDT#1782864000000', LIMIT => 3}
+```
+
+### Replay from HBase
+
+```sh
+docker compose --profile spark run --rm --no-deps spark-trades /opt/spark/bin/spark-submit \
+  --master 'local[2]' --conf spark.sql.shuffle.partitions=4 \
+  /opt/cryptopulse/cryptopulse_spark/jobs/replay.py --source hbase \
+  --run-id replay-btc-demo-hbase --symbols BTCUSDT --start 2026-07-01T00:00:00Z --end 2026-07-01T06:00:00Z
+```
+
+Each chunk is one scan per symbol from `SYM#<start ms>` to `SYM#<end ms>` (stop key excluded). To check the move away from MongoDB (plan section 7), replay the same period from both sources under two run ids and compare:
+
+```sh
+docker compose exec mongo mongosh --quiet crypto_pulse --eval '
+["replay-btc-demo", "replay-btc-demo-hbase"].forEach(r => printjson({run: r,
+  indicators: db.indicators.countDocuments({run_id: r}),
+  alerts: db.alerts.countDocuments({run_id: r}),
+  trades: db.indicators.aggregate([{$match: {run_id: r}}, {$group: {_id: null, n: {$sum: "$trade_count"}}}]).toArray()[0]}))'
+```
+
+Both runs must have the same counts. The unit test `test_hbase_source_gives_the_same_minutes_as_mongo` checks the same thing on a small example.
+
+## Tests
 
 ```sh
 docker compose --profile test run --rm --build spark-test
@@ -106,7 +161,18 @@ docker compose --profile test run --rm --build spark-test
 
 Runs the Silver and Gold tests in the Spark image with a local Spark session: hand-computed aggregates, change and spike rules, a streaming dedup/window test and, with Mongo up, idempotent upserts. Stop the live jobs first; the test JVM can run out of memory next to them.
 
-### Local port clashes
+Without Docker, the same tests run on a laptop with Java 17 and Python 3.11 (PySpark 3.5 does not support newer Pythons). HDFS is replaced by a temporary folder and HBase by an in-memory table (`tests/spark/fake_hbase.py`); the two MongoDB tests are skipped:
+
+```sh
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python "pyspark==3.5.*" "pymongo>=4.8,<5" "happybase>=1.2,<2"
+export TZ=UTC JAVA_HOME=$(/usr/libexec/java_home -v 17) PYTHONPATH=spark PYSPARK_PYTHON=$PWD/.venv/bin/python
+.venv/bin/python -m unittest discover -s tests/spark -t . -v
+```
+
+`TZ=UTC` matters: PySpark converts naive datetimes with the machine's time zone, and the containers run in UTC. These tests do not reach a real HDFS, HBase Thrift server or Kafka; check those on the cluster.
+
+## Local port clashes
 
 If `9092` or `8080` is taken on your machine, create an untracked `docker-compose.override.yml`:
 
@@ -120,7 +186,7 @@ services:
       - "7077:7077"
 ```
 
-### Limits
+## Limits
 
 - Micro-batches are collected on the driver and bulk-written with pymongo. `SPARK_MAX_OFFSETS_PER_TRIGGER` (default 50000) bounds batch size; this is enough for the live Binance feed of two symbols but is not a distributed sink.
 - The worker has 3 cores and 2 GB: each of the three streaming jobs (trades, indicators, editorial) asks for 1 core and 512 MB, so all three run at once. With fewer cores the last job submitted waits forever with "Initial job has not accepted any resources".
