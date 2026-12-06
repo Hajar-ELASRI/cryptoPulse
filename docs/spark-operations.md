@@ -109,6 +109,7 @@ Plan and schemas: [hadoop-hbase.md](hadoop-hbase.md). These jobs need the `hadoo
 | HDFS CSV -> Parquet -> HBase `trades_history` | `jobs/history_load.py` |
 | Replay from HBase | `jobs/replay.py --source hbase` |
 | Kafka -> HDFS raw Parquet | `raw.py`, `jobs/raw_stream.py` (service `spark-raw`) |
+| HDFS trades -> HBase `candles` (1h, 1d) with live alert counts | `candles.py`, `jobs/candles.py` |
 
 ### Raw events to HDFS
 
@@ -146,6 +147,31 @@ Check in `hbase shell` (`docker compose exec hbase-master hbase shell`):
 count 'trades_history', INTERVAL => 1000000
 scan 'trades_history', {STARTROW => 'BTCUSDT#1782864000000', LIMIT => 3}
 ```
+
+### Candles
+
+```sh
+docker compose --profile spark run --rm --no-deps spark-trades /opt/spark/bin/spark-submit \
+  --master 'local[2]' --conf spark.sql.shuffle.partitions=4 \
+  /opt/cryptopulse/cryptopulse_spark/jobs/candles.py --symbols BTCUSDT,ETHUSDT --intervals 1h,1d \
+  --start 2026-07-01T00:00:00Z --end 2026-08-01T00:00:00Z
+```
+
+Trades come from HDFS: `history/trades` (archives) and `raw/trades` (live messages, parsed with the Silver rules), counted once per `event_id` (`--source history|raw|both`, default both). The period is widened to whole hours or days, so every row written is complete, and re-running a period overwrites the same cells.
+
+Worked example (hour 13:00, from `test_candles.py`): trades 100 × 1, 104 × 2, 98 × 1, 101 × 1 and, at the same second as the last one, trade 6 at 102 × 0.5. Open 100, high 104, low 98, close 102 (same time: the higher trade id is later), `v:base` 5.5, `v:quote` 558, `v:trades` 5.
+
+| Column | Value |
+|---|---|
+| `p:open`, `p:close` | first and last trade by `(event_time, trade_id)` |
+| `p:high`, `p:low` | max and min price |
+| `v:base` | sum of quantities |
+| `v:quote`, `v:trades` | sum of `price × quantity`, number of trades. **1h rows only**: on 1d rows they belong to the MapReduce job (plan section 5) |
+| `a:volume_spike`, `a:price_move`, `a:large_trade` | live alerts (`run_id: live`) about a minute of that period; 0 is written too |
+
+An alert is counted in the period of the minute it is about (`window_start`): a `VOLUME_SPIKE` for 13:59 has `event_time` 14:00 but counts for hour 13. `--no-alerts` skips MongoDB and leaves the `a:*` cells as they are (counts from an earlier run are kept). With MongoDB read, a period without live alerts gets 0: that is the current count, and the job logs how many alerts it read. A missing `history/trades` or `raw/trades` folder means that source has no data yet; any other read error stops the job.
+
+Known gap: the MapReduce job reads the history CSV, so a day that exists only in `raw/trades` (live data, no archive yet) has no daily `v:quote`/`v:trades` until its archive is loaded. Its hourly rows are complete.
 
 ### Replay from HBase
 

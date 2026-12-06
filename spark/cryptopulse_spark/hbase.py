@@ -44,7 +44,8 @@ def decimal_text(value) -> str:
     return "0" if text in ("0", "-0") else text
 
 
-def _text(value) -> bytes:
+def encode(value) -> bytes:
+    """Cell value: decimals via `decimal_text`, booleans as `true`/`false`, the rest as text."""
     if isinstance(value, bool):
         return b"true" if value else b"false"
     if isinstance(value, Decimal):
@@ -108,12 +109,12 @@ def trade_cells(row: dict) -> tuple[bytes, dict]:
     """`trades_history` row from a typed history trade (see `history.parse_history_csv`)."""
     key = trade_row_key(row["symbol"], row["event_ms"], row["trade_id"])
     cells = {
-        b"t:price": _text(row["price"]),
-        b"t:quantity": _text(row["quantity"]),
-        b"t:quote_volume": _text(row["quote_volume"]),
-        b"t:is_buyer_maker": _text(bool(row["is_buyer_maker"])),
-        b"t:is_best_match": _text(bool(row["is_best_match"])),
-        b"t:event_id": _text(row["event_id"]),
+        b"t:price": encode(row["price"]),
+        b"t:quantity": encode(row["quantity"]),
+        b"t:quote_volume": encode(row["quote_volume"]),
+        b"t:is_buyer_maker": encode(bool(row["is_buyer_maker"])),
+        b"t:is_best_match": encode(bool(row["is_best_match"])),
+        b"t:event_id": encode(row["event_id"]),
     }
     return key.encode(), cells
 
