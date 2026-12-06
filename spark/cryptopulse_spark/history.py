@@ -11,6 +11,7 @@ Some files have a header line; `time` is in milliseconds before 2025 and microse
 
 from pyspark.sql import Column, DataFrame, functions as F
 
+from cryptopulse_spark.hbase import MAX_EPOCH_MS, MAX_TRADE_ID
 from cryptopulse_spark.silver import DECIMAL
 
 CSV_SCHEMA = ("trade_id string, price string, quantity string, quote_quantity string, "
@@ -59,12 +60,14 @@ def parse_history_csv(raw: DataFrame) -> DataFrame:
     )
     reason = F.coalesce(
         F.when((F.col("symbol") == "") | (F.col("month") == ""), F.lit("bad_path")),
-        F.when(F.col("trade_id_l").isNull(), F.lit("invalid_trade_id")),
+        # Also refused: values that do not fit the HBase row key (12-digit id, 13-digit ms), so
+        # one odd line is rejected here instead of stopping the HBase load later.
+        F.when(F.col("trade_id_l").isNull() | (F.col("trade_id_l") > MAX_TRADE_ID), F.lit("invalid_trade_id")),
         F.when(F.col("price_d").isNull(), F.lit("invalid_price")),
         F.when(F.col("quantity_d").isNull(), F.lit("invalid_quantity")),
         F.when(F.col("price_d") <= 0, F.lit("non_positive_price")),
         F.when(F.col("quantity_d") <= 0, F.lit("non_positive_quantity")),
-        F.when(F.col("time_l").isNull(), F.lit("bad_timestamp")),
+        F.when(F.col("time_l").isNull() | (F.floor(F.col("micros") / 1000) > MAX_EPOCH_MS), F.lit("bad_timestamp")),
         F.when(~_bool("is_buyer_maker").isin(BOOLEANS) | ~_bool("is_best_match").isin(BOOLEANS),
                F.lit("invalid_boolean")),
     )

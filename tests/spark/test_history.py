@@ -7,12 +7,14 @@ import tempfile
 import unittest
 from datetime import datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 from pyspark.sql import SparkSession
 
 from cryptopulse_spark import hbase, history
 from cryptopulse_spark.jobs.history_load import load_hbase, month_list
-from tests.spark.fake_hbase import FakeTable
+
+from tests.spark.fake_hbase import FakeConnection
 
 CSV_BTC = """id,price,qty,quote_qty,time,is_buyer_maker,is_best_match
 123456789,67000.10000000,0.02000000,1340.002,1782864006739000,True,True
@@ -20,6 +22,8 @@ CSV_BTC = """id,price,qty,quote_qty,time,is_buyer_maker,is_best_match
 123456791,-1,0.01,0,1782864007000000,true,true
 123456792,abc,0.01,0,1782864007000000,true,true
 123456793,67000,0.01,670,1782864007000000,maybe,true
+1234567890123,67000,0.01,670,1782864007000000,true,true
+123456794,67000,0.01,670,99999999999999999,true,true
 """
 # Older archive: milliseconds and no header.
 CSV_ETH = """55,3500.5,2,7001,1751328006739,false,true
@@ -53,8 +57,10 @@ class HistoryTests(unittest.TestCase):
 
     def test_reasons(self):
         reasons = sorted((r.trade_id, r.reason) for r in self.parsed(["BTCUSDT"], ["2026-07"]).collect())
-        self.assertEqual(reasons, [("123456789", None), ("123456790", None), ("123456791", "non_positive_price"),
-                                   ("123456792", "invalid_price"), ("123456793", "invalid_boolean")])
+        self.assertEqual(reasons, sorted([("123456789", None), ("123456790", None), ("123456791", "non_positive_price"),
+                                          ("123456792", "invalid_price"), ("123456793", "invalid_boolean"),
+                                          ("123456794", "bad_timestamp"), ("1234567890123", "invalid_trade_id")],
+                                         key=lambda r: r[0]))
 
     def test_typed_values_from_microseconds(self):
         rows = {r.trade_id: r for r in history.history_trades(self.parsed(["BTCUSDT"], ["2026-07"])).collect()}
@@ -83,9 +89,11 @@ class HistoryTests(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(self.root, "history", "trades", "symbol=BTCUSDT", "month=2026-07")))
         self.assertEqual(history.read_parquet(self.spark, self.root, ["ETHUSDT"]).count(), 1)
 
-        table = FakeTable()
-        self.assertEqual(load_hbase(stored, table, 100), 2)
-        load_hbase(stored, table, 100)
+        connection = FakeConnection()
+        settings = SimpleNamespace(hbase_batch_size=100)
+        self.assertEqual(load_hbase(settings, stored, connect_to=lambda _: connection), 2)
+        load_hbase(settings, stored, connect_to=lambda _: connection)
+        table = connection.table(hbase.TRADES_TABLE)
         self.assertEqual(sorted(table.rows), [b"BTCUSDT#1782864006739#000123456789",
                                               b"BTCUSDT#1782864006739#000123456790"])
         cells = table.rows[b"BTCUSDT#1782864006739#000123456789"]

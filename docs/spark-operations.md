@@ -114,7 +114,8 @@ Plan and schemas: [hadoop-hbase.md](hadoop-hbase.md). These jobs need the `hadoo
 ### Raw events to HDFS
 
 ```sh
-docker compose --profile spark-hadoop up -d --build spark-raw   # after the hadoop profile is up
+docker compose --profile spark build spark-trades   # builds cryptopulse-spark:dev; spark-raw has no build of its own
+docker compose --profile spark-hadoop up -d spark-raw  # after the hadoop profile is up
 docker compose exec namenode hdfs dfs -ls -R /cryptopulse/raw/trades | head
 ```
 
@@ -134,11 +135,11 @@ docker compose --profile spark run --rm --no-deps spark-trades /opt/spark/bin/sp
   /opt/cryptopulse/cryptopulse_spark/jobs/history_load.py --symbols BTCUSDT --months 2026-07
 ```
 
-The job logs how many CSV rows were valid or rejected and why (`invalid_price`, `non_positive_quantity`, `invalid_boolean`, ...). Rejected rows are not stored: the original line stays in the CSV. Valid rows are written to `history/trades/symbol=SYM/month=YYYY-MM/` (that partition is replaced, the others are kept), then put into HBase. Re-running a month writes the same row keys, so HBase does not grow. `--skip-hbase` stops after Parquet; `--skip-parquet` reloads HBase from the Parquet already in HDFS.
+The job logs how many CSV rows were valid or rejected and why (`invalid_price`, `non_positive_quantity`, `invalid_boolean`, ...). A trade id over 12 digits (`invalid_trade_id`) or a time over 13 digits of milliseconds (`bad_timestamp`) is rejected too, since it would not fit the row key. Rejected rows are not stored: the original line stays in the CSV. Valid rows are written to `history/trades/symbol=SYM/month=YYYY-MM/` (that partition is replaced, the others are kept), then put into HBase. Re-running a month writes the same row keys, so HBase does not grow. `--skip-hbase` stops after Parquet; `--skip-parquet` reloads HBase from the Parquet already in HDFS.
 
 Row key `SYM#<epoch ms, 13 digits>#<trade_id, 12 digits>`; family `t`: `price`, `quantity`, `quote_volume`, `is_buyer_maker`, `is_best_match`, `event_id`. Decimals are stored as text without trailing zeros (`67000.10000000` becomes `67000.1`). Binance times after 2025 are microseconds; the key keeps milliseconds, and the trade id orders trades of the same millisecond.
 
-HBase is written from the Spark driver (`toLocalIterator`, batches of `HBASE_BATCH_SIZE`), like the MongoDB writes, so the Spark worker needs no HBase library. It is a single writer: a full BTCUSDT month (tens of millions of trades) takes a while, so start with one month.
+HBase is written from the Spark driver (`toLocalIterator`, batches of `HBASE_BATCH_SIZE`), like the MongoDB writes, so the Spark worker needs no HBase library. Each batch opens its own Thrift connection, because the server drops one after 60 s without a request. It is a single writer: a full BTCUSDT month (tens of millions of trades) takes a while, so start with one month.
 
 Check in `hbase shell` (`docker compose exec hbase-master hbase shell`):
 
