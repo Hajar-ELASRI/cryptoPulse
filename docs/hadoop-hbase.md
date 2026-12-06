@@ -70,7 +70,7 @@ HBase has no joins and no secondary indexes, so **the row key is designed from t
 
 | | |
 |---|---|
-| Row key | `SYM#<epoch_ms 13 digits>#<trade_id 12 digits>` e.g. `BTCUSDT#1751328006739#000123456789` |
+| Row key | `SYM#<epoch_ms 13 digits>#<trade_id 12 digits>` e.g. `BTCUSDT#1782864006739#000123456789` (2026-07-01T00:00:06.739Z) |
 | Column family `t` | `t:price`, `t:quantity`, `t:quote_volume`, `t:is_buyer_maker`, `t:is_best_match`, `t:event_id` |
 | Pre-split | split points `BTCUSDT`, `ETHUSDT` (one region per symbol from the start) |
 | Main query | scan `start = SYM#<t0>`, `stop = SYM#<t1>` |
