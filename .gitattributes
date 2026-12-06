@@ -2,3 +2,6 @@
 *.sh text eol=lf
 *.py text eol=lf
 Dockerfile text eol=lf
+*.rb text eol=lf
+hadoop/** text eol=lf
+hbase/** text eol=lf

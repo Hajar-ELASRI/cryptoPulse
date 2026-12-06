@@ -1,5 +1,27 @@
 name: cryptopulse
 
+# Hadoop/HBase batch layer (docs/hadoop-hbase.md). Start with `docker compose --profile hadoop up -d`.
+# apache/hadoop is published for amd64 only: on Apple silicon Docker Desktop runs it emulated.
+x-hadoop-service: &hadoop-service
+  image: ${HADOOP_IMAGE:-apache/hadoop:3.4.3}
+  platform: linux/amd64
+  profiles: ["hadoop"]
+  restart: unless-stopped
+  env_file: hadoop/hadoop.env
+
+x-hbase-service: &hbase-service
+  <<: *hadoop-service
+  build:
+    context: ./hbase
+    args:
+      HADOOP_IMAGE: ${HADOOP_IMAGE:-apache/hadoop:3.4.3}
+  image: cryptopulse-hbase:2.5.16
+  depends_on:
+    zookeeper:
+      condition: service_healthy
+    namenode:
+      condition: service_healthy
+
 x-python-service: &python-service
   build:
     context: .
@@ -300,8 +322,160 @@ services:
         condition: service_completed_successfully
     command: ["python", "-m", "scripts.historical_loader"]
 
+  hadoop-storage-init:
+    # Named volumes are created for root; the Hadoop daemons run as `hadoop` (uid 1000).
+    <<: *hadoop-service
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "mkdir -p /data/namenode /data/datanode && chown -R 1000:100 /data"]
+    volumes:
+      - hdfs-namenode:/data/namenode
+      - hdfs-datanode:/data/datanode
+
+  namenode:
+    <<: *hadoop-service
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    environment:
+      # Formats a new, empty volume on the first start only.
+      ENSURE_NAMENODE_DIR: /data/namenode/current
+    depends_on:
+      hadoop-storage-init:
+        condition: service_completed_successfully
+    ports:
+      - "9870:9870"
+    volumes:
+      - hdfs-namenode:/data/namenode
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9870/webhdfs/v1/?op=GETFILESTATUS&user.name=hadoop' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  datanode:
+    <<: *hadoop-service
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    depends_on:
+      namenode:
+        condition: service_healthy
+    volumes:
+      - hdfs-datanode:/data/datanode
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9864/ >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  resourcemanager:
+    <<: *hadoop-service
+    hostname: resourcemanager
+    command: ["yarn", "resourcemanager"]
+    depends_on:
+      namenode:
+        condition: service_healthy
+    ports:
+      - "8088:8088"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://resourcemanager:8088/ws/v1/cluster/info >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  nodemanager:
+    # Runs the MapReduce tasks; Hadoop Streaming needs the python3 of this image.
+    <<: *hadoop-service
+    hostname: nodemanager
+    command: ["yarn", "nodemanager"]
+    depends_on:
+      resourcemanager:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+
+  zookeeper:
+    image: ${ZOOKEEPER_IMAGE:-zookeeper:3.9.7}
+    hostname: zookeeper
+    profiles: ["hadoop"]
+    restart: unless-stopped
+    environment:
+      ZOO_4LW_COMMANDS_WHITELIST: ruok,srvr,mntr
+    volumes:
+      - zookeeper-data:/data
+      - zookeeper-datalog:/datalog
+    healthcheck:
+      test: ["CMD-SHELL", "echo ruok | nc -w 2 localhost 2181 | grep -q imok"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  hbase-master:
+    <<: *hbase-service
+    hostname: hbase-master
+    command: ["hbase", "master", "start"]
+    environment:
+      HBASE_HEAPSIZE: 512m
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+    ports:
+      - "16010:16010"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:16010/jmx?qry=Hadoop:service=HBase,name=Master,sub=Server' | grep -q 'isActiveMaster.: .true'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  hbase-regionserver:
+    <<: *hbase-service
+    hostname: hbase-regionserver
+    # Advertise the Compose name: clients (Thrift, the Spring API through ZooKeeper) connect to it.
+    command: ["hbase", "regionserver", "-Dhbase.regionserver.hostname=hbase-regionserver", "start"]
+    environment:
+      HBASE_HEAPSIZE: 768m
+    depends_on:
+      hbase-master:
+        condition: service_healthy
+
+  hbase-thrift:
+    # Thrift v1, buffered transport and binary protocol: what happybase (Spark jobs) expects.
+    <<: *hbase-service
+    hostname: hbase-thrift
+    command: ["hbase", "thrift", "start", "-p", "9090"]
+    environment:
+      HBASE_HEAPSIZE: 256m
+    depends_on:
+      hbase-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9090"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  hadoop-init:
+    # HDFS folders (section 4) and HBase tables (section 5). Idempotent; Exited (0) is normal.
+    <<: *hbase-service
+    restart: "no"
+    command: ["bash", "/opt/cryptopulse/init/hadoop-init.sh"]
+    depends_on:
+      datanode:
+        condition: service_healthy
+      hbase-master:
+        condition: service_healthy
+      hbase-regionserver:
+        condition: service_started
+
 volumes:
   kafka-data:
   mongo-data:
   spark-checkpoints:
   spark-ivy:
+  hdfs-namenode:
+  hdfs-datanode:
+  zookeeper-data:
+  zookeeper-datalog:
