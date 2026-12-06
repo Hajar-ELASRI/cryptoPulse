@@ -28,6 +28,11 @@ class ApiExceptionHandler {
         return error(HttpStatus.SERVICE_UNAVAILABLE, "DATA_UNAVAILABLE", "Market data is temporarily unavailable");
     }
 
+    @ExceptionHandler(HistoryRepository.Unavailable.class)
+    ResponseEntity<ApiModels.Error> historyUnavailable() {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "DATA_UNAVAILABLE", "Historical data is temporarily unavailable");
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     ResponseEntity<ApiModels.Error> missing() {
         return error(HttpStatus.NOT_FOUND, "NOT_FOUND", "Route not found");
