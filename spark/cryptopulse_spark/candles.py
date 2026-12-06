@@ -19,7 +19,6 @@ Row key `SYM#1h#yyyyMMddHH` or `SYM#1d#yyyyMMdd`. Columns written here:
 from datetime import datetime, timedelta
 
 from pyspark.sql import DataFrame, functions as F
-from pyspark.sql.utils import AnalysisException
 
 from cryptopulse_spark import hbase, history, raw, silver
 
@@ -58,19 +57,31 @@ def _in_range(df: DataFrame, start: datetime, end: datetime) -> DataFrame:
     return df.filter((F.col("event_time") >= F.lit(start)) & (F.col("event_time") < F.lit(end)))
 
 
+def path_exists(spark, path: str) -> bool:
+    """Whether a folder exists, in HDFS or locally (same Hadoop file system API as Spark)."""
+    jpath = spark._jvm.org.apache.hadoop.fs.Path(path)
+    return jpath.getFileSystem(spark._jsc.hadoopConfiguration()).exists(jpath)
+
+
+# Read with this schema, so a raw folder whose first batches were empty is not a schema error.
+RAW_SCHEMA = ("event_id string, topic string, partition int, offset long, kafka_time timestamp, raw string, "
+              "date string, symbol string")
+
+
 def history_source(spark, root: str, symbols: list[str], start: datetime, end: datetime) -> DataFrame | None:
-    try:
-        df = history.read_parquet(spark, root, symbols, months(start, end))
-    except AnalysisException:  # no history loaded yet
+    """None only when no history was ever loaded; any other read error stops the job."""
+    if not path_exists(spark, history.trades_path(root)):
         return None
+    df = history.read_parquet(spark, root, symbols, months(start, end))
     return _in_range(df, start, end).select(*TRADE_COLUMNS)
 
 
 def raw_source(spark, root: str, symbols: list[str], start: datetime, end: datetime) -> DataFrame | None:
-    try:
-        stored = spark.read.parquet(raw.raw_path(root, "crypto-trades"))
-    except AnalysisException:  # the raw job has not written anything yet
+    """None only when the raw job never wrote; any other read error stops the job."""
+    path = raw.raw_path(root, "crypto-trades")
+    if not path_exists(spark, path):
         return None
+    stored = spark.read.schema(RAW_SCHEMA).parquet(path)
     days = (F.col("date") >= start.strftime("%Y-%m-%d")) & \
            (F.col("date") <= (end - timedelta(microseconds=1)).strftime("%Y-%m-%d"))
     stored = stored.filter(days & F.col("symbol").isin(symbols))

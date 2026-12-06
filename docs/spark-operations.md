@@ -169,7 +169,7 @@ Worked example (hour 13:00, from `test_candles.py`): trades 100 × 1, 104 × 2, 
 | `v:quote`, `v:trades` | sum of `price × quantity`, number of trades. **1h rows only**: on 1d rows they belong to the MapReduce job (plan section 5) |
 | `a:volume_spike`, `a:price_move`, `a:large_trade` | live alerts (`run_id: live`) about a minute of that period; 0 is written too |
 
-An alert is counted in the period of the minute it is about (`window_start`): a `VOLUME_SPIKE` for 13:59 has `event_time` 14:00 but counts for hour 13. `--no-alerts` skips MongoDB and leaves the `a:*` cells as they are (counts from an earlier run are kept).
+An alert is counted in the period of the minute it is about (`window_start`): a `VOLUME_SPIKE` for 13:59 has `event_time` 14:00 but counts for hour 13. `--no-alerts` skips MongoDB and leaves the `a:*` cells as they are (counts from an earlier run are kept). With MongoDB read, a period without live alerts gets 0: that is the current count, and the job logs how many alerts it read. A missing `history/trades` or `raw/trades` folder means that source has no data yet; any other read error stops the job.
 
 Known gap: the MapReduce job reads the history CSV, so a day that exists only in `raw/trades` (live data, no archive yet) has no daily `v:quote`/`v:trades` until its archive is loaded. Its hourly rows are complete.
 

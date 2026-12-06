@@ -95,6 +95,18 @@ class CandleTests(unittest.TestCase):
         finally:
             shutil.rmtree(empty)
 
+    def test_an_unreadable_folder_is_an_error(self):
+        broken = tempfile.mkdtemp()
+        try:
+            folder = os.path.join(broken, "history", "trades")
+            os.makedirs(folder)
+            with open(os.path.join(folder, "part-0.parquet"), "w") as handle:
+                handle.write("not parquet")
+            with self.assertRaises(Exception):
+                candles.history_source(self.spark, broken, SYMBOLS, H13, datetime(2026, 7, 2)).count()
+        finally:
+            shutil.rmtree(broken)
+
     def test_alert_counts_follow_the_minute_they_are_about(self):
         alerts = self.spark.createDataFrame([
             ("BTCUSDT", "VOLUME_SPIKE", datetime(2026, 7, 1, 13, 59), datetime(2026, 7, 1, 14, 0)),

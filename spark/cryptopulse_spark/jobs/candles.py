@@ -39,6 +39,8 @@ def live_alerts(spark, database, symbols, start, end):
         {"symbol": 1, "type": 1, "window_start": 1, "event_time": 1})
     rows = [(d["symbol"], d["type"], d.get("window_start"), d["event_time"]) for d in cursor
             if start <= (d.get("window_start") or d["event_time"]) < end]
+    # Zero alerts is a real answer (the counts become 0); say so, in case MongoDB was emptied.
+    LOG.info("%s live alerts in MongoDB for %s -> %s", len(rows), start.isoformat(), end.isoformat())
     return spark.createDataFrame(rows, candles.ALERTS_SCHEMA) if rows else None
 
 
