@@ -15,7 +15,7 @@ import time
 from pyspark.sql import SparkSession
 
 from cryptopulse_spark import candles, hbase, mongo_sink
-from cryptopulse_spark.config import Settings
+from cryptopulse_spark.config import Settings, use_utc
 from cryptopulse_spark.jobs.history_load import csv_list
 from cryptopulse_spark.jobs.replay import parse_time
 
@@ -42,8 +42,8 @@ def live_alerts(spark, database, symbols, start, end):
     return spark.createDataFrame(rows, candles.ALERTS_SCHEMA) if rows else None
 
 
-def write_candles(table, rows, interval: str, batch_size: int) -> int:
-    return hbase.put_rows(table, (candles.candle_cells(r.asDict(), interval) for r in rows), batch_size)
+def write_candles(table, rows, interval: str, batch_size: int, alerts: bool = True) -> int:
+    return hbase.put_rows(table, (candles.candle_cells(r.asDict(), interval, alerts) for r in rows), batch_size)
 
 
 def main() -> None:
@@ -54,36 +54,36 @@ def main() -> None:
     parser.add_argument("--end", required=True, help="UTC, exclusive")
     parser.add_argument("--source", choices=["history", "raw", "both"], default="both",
                         help="HDFS history archives, live raw messages, or both (deduplicated by event_id)")
-    parser.add_argument("--no-alerts", action="store_true", help="do not read MongoDB; alert counts are 0")
+    parser.add_argument("--no-alerts", action="store_true", help="do not read MongoDB; keep the a:* cells already stored")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    use_utc()
 
     settings = Settings.from_env()
     spark = (SparkSession.builder.appName("cryptopulse-candles")
              .config("spark.sql.session.timeZone", "UTC").getOrCreate())
     began = time.monotonic()
-    connection = hbase.connect(settings.hbase_host, settings.hbase_port)
     database = None if args.no_alerts else mongo_sink.connect(settings.mongo_uri, settings.mongo_database)
-    try:
-        for interval in args.intervals:
-            start, end = candles.align(parse_time(args.start), parse_time(args.end), interval)
-            sources = []
-            if args.source in ("history", "both"):
-                sources.append(candles.history_source(spark, settings.hdfs_root, args.symbols, start, end))
-            if args.source in ("raw", "both"):
-                sources.append(candles.raw_source(spark, settings.hdfs_root, args.symbols, start, end))
-            trades = candles.combine(sources)
-            if trades is None:
-                LOG.warning("%s: no trades in HDFS for %s -> %s", interval, start, end)
-                continue
-            alerts = None if database is None else live_alerts(spark, database, args.symbols, start, end)
-            counts = None if alerts is None else candles.alert_counts(alerts, interval)
-            rows = candles.with_alerts(candles.candle_aggregates(trades, interval), counts)
-            written = write_candles(connection.table(hbase.CANDLES_TABLE), rows.toLocalIterator(),
-                                    interval, settings.hbase_batch_size)
-            LOG.info("%s %s -> %s: %s candles", interval, start.isoformat(), end.isoformat(), written)
-    finally:
-        connection.close()
+    for interval in args.intervals:
+        start, end = candles.align(parse_time(args.start), parse_time(args.end), interval)
+        sources = []
+        if args.source in ("history", "both"):
+            sources.append(candles.history_source(spark, settings.hdfs_root, args.symbols, start, end))
+        if args.source in ("raw", "both"):
+            sources.append(candles.raw_source(spark, settings.hdfs_root, args.symbols, start, end))
+        trades = candles.combine(sources)
+        if trades is None:
+            LOG.warning("%s: no trades in HDFS for %s -> %s", interval, start, end)
+            continue
+        alerts = None if database is None else live_alerts(spark, database, args.symbols, start, end)
+        counts = None if alerts is None else candles.alert_counts(alerts, interval)
+        # Small (one row per symbol and hour/day): compute everything before opening the HBase
+        # connection, which the Thrift server closes after 60 s without a request.
+        rows = candles.with_alerts(candles.candle_aggregates(trades, interval), counts).collect()
+        with hbase.session(settings) as connection:
+            written = write_candles(connection.table(hbase.CANDLES_TABLE), rows, interval,
+                                    settings.hbase_batch_size, alerts=not args.no_alerts)
+        LOG.info("%s %s -> %s: %s candles", interval, start.isoformat(), end.isoformat(), written)
     LOG.info("done in %.1fs", time.monotonic() - began)
 
 

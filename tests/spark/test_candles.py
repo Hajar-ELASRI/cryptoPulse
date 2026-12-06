@@ -125,6 +125,10 @@ class CandleTests(unittest.TestCase):
         # Daily quote volume and trade count belong to the MapReduce job.
         self.assertNotIn(b"v:quote", daily)
         self.assertNotIn(b"v:trades", daily)
+        # A run without MongoDB keeps the alert counts already stored.
+        table.rows[b"BTCUSDT#1h#2026070113"][b"a:large_trade"] = b"2"
+        write_candles(table, rows, "1h", 50, alerts=False)
+        self.assertEqual(table.rows[b"BTCUSDT#1h#2026070113"][b"a:large_trade"], b"2")
         # Scan of one day of hourly rows, as the API does.
         start, stop = hbase.candle_scan_range("BTCUSDT", "1h", datetime(2026, 7, 1), datetime(2026, 7, 2))
         keys = [k for k, _ in table.scan(row_start=start.encode(), row_stop=stop.encode())]

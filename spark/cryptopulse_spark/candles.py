@@ -13,7 +13,7 @@ Row key `SYM#1h#yyyyMMddHH` or `SYM#1d#yyyyMMdd`. Columns written here:
   p:open, p:high, p:low, p:close          every row
   v:base                                  every row
   v:quote, v:trades                       1h rows only (1d rows: the MapReduce job, Mossab)
-  a:volume_spike, a:price_move, a:large_trade   every row, 0 included
+  a:volume_spike, a:price_move, a:large_trade   every row, 0 included (left out with --no-alerts)
 """
 
 from datetime import datetime, timedelta
@@ -119,7 +119,8 @@ def with_alerts(candles: DataFrame, counts: DataFrame | None) -> DataFrame:
     return joined.fillna(0, subset=list(ALERT_TYPES.values()))
 
 
-def candle_cells(row: dict, interval: str) -> tuple[bytes, dict]:
+def candle_cells(row: dict, interval: str, alerts: bool = True) -> tuple[bytes, dict]:
+    """`alerts=False` leaves the `a:*` cells out, so counts written by an earlier run stay."""
     key = hbase.candle_row_key(row["symbol"], interval, row["period_start"])
     cells = {
         b"p:open": row["open"], b"p:high": row["high"], b"p:low": row["low"], b"p:close": row["close"],
@@ -127,4 +128,5 @@ def candle_cells(row: dict, interval: str) -> tuple[bytes, dict]:
         **{f"a:{c}".encode(): row[c] for c in ALERT_TYPES.values()},
     }
     skip = MAPREDUCE_COLUMNS.get(interval, set())
-    return key.encode(), {name: hbase.encode(value) for name, value in cells.items() if name not in skip}
+    return key.encode(), {name: hbase.encode(value) for name, value in cells.items()
+                          if name not in skip and (alerts or not name.startswith(b"a:"))}
