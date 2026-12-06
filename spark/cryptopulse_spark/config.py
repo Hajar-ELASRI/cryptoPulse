@@ -31,6 +31,7 @@ class Settings:
     hbase_host: str
     hbase_port: int
     hbase_batch_size: int
+    hbase_rows_per_partition: int
     hbase_transport: str
     hbase_protocol: str
 
@@ -52,6 +53,8 @@ class Settings:
             hbase_host=os.getenv("HBASE_THRIFT_HOST", "hbase-thrift"),
             hbase_port=int(os.getenv("HBASE_THRIFT_PORT", "9090")),
             hbase_batch_size=int(os.getenv("HBASE_BATCH_SIZE", "1000")),
+            # Rows the driver holds at once while loading HBase (one Spark partition).
+            hbase_rows_per_partition=int(os.getenv("HBASE_ROWS_PER_PARTITION", "100000")),
             # Must match how the HBase Thrift (v1) server is started: `hbase thrift start` without
             # -f/-c/-hsha/-nonblocking is buffered + binary. Framed servers need `framed`.
             hbase_transport=os.getenv("HBASE_THRIFT_TRANSPORT", "buffered"),
