@@ -208,5 +208,5 @@ Steps 3–5 can be coded in parallel against this document and mocks; only the i
 ## 10. Open points
 
 - Confirm with the teacher that HDFS, MapReduce and HBase are all expected (assumed here).
-- Check that `apache/hadoop:3.4.x` and the HBase image start on every team machine.
+- Check that `apache/hadoop:3.4.x` and the HBase image start on every team machine. Started and checked on Windows (amd64) with `apache/hadoop:3.4.3` and HBase 2.5.16. The Hadoop image exists for amd64 only: Compose pins `platform: linux/amd64`, and Macs with Apple silicon run it under Rosetta (slower, still to be tried on a team Mac). Runbook: [ingestion-operations.md](ingestion-operations.md#hadoop-et-hbase-profil-hadoop).
 - Volume of history to load for the demo (one month is enough to show scans; more if time allows).
