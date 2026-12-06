@@ -56,5 +56,5 @@ See `design-system/cryptopulse/MASTER.md`. Two themes, "night" (graphite, periwi
 ## Not done yet
 
 - Real API integration (waits for Mossab's routes, brief task 8).
-- History on the real API: waits for `/api/history/candles` and `/api/history/trades` (shape in `docs/dashboard-api-needs.md` §6).
+- History on the real API: the client already calls `/api/history/candles` and `/api/history/trades` (PR #15, same shape as `docs/dashboard-api-needs.md` §6). Still to test against a live HBase: set `VITE_USE_MOCKS=false` in `.env.local`, run the API with `API_HBASE_ENABLED=true`, open `/app/history?symbol=BTCUSDT`.
 - SSE (polling every 30 s is used instead).
