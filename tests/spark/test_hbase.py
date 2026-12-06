@@ -101,6 +101,18 @@ class SessionTests(unittest.TestCase):
                 raise RuntimeError("thrift went away")
         self.assertEqual(closed, [True, True])
 
+    def test_write_opens_one_connection_per_batch(self):
+        connection, opened = FakeConnection(), []
+
+        def connect_to(_):
+            opened.append(True)
+            return connection
+
+        rows = [(f"BTCUSDT#{i:013d}#000000000001".encode(), {b"t:price": b"1"}) for i in range(5)]
+        self.assertEqual(hbase.write(None, hbase.TRADES_TABLE, iter(rows), 2, connect_to), 5)
+        self.assertEqual(len(opened), 3)  # 2 + 2 + 1
+        self.assertEqual(len(connection.table(hbase.TRADES_TABLE).rows), 5)
+
 
 if __name__ == "__main__":
     unittest.main()
