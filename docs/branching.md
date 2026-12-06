@@ -12,7 +12,7 @@ Short, so the repository stays readable with four people pushing to it.
 | `fix/` | bug fix | `fix/ingestion-kafka-permissions` |
 | `docs/` | documentation only | `docs/spark-output-contracts` |
 
-Areas: `ingestion`, `spark`, `api`, `dashboard`, `infra`.
+Areas: `ingestion`, `spark`, `api`, `dashboard`, `infra`, `batch` (MapReduce).
 
 ## Rules
 

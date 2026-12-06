@@ -8,3 +8,5 @@ Commencer par le [contexte général du projet](../project-context.md), puis lir
 - [Mohammed — dashboard React et démo](mohammed.md)
 
 Les responsabilités sont attribuées par domaine pour limiter les conflits de fichiers. Les contrats, la configuration d'intégration et la validation finale restent collectifs.
+
+Extension Hadoop/HBase : les tâches de chacun sont dans [hadoop-hbase.md](../hadoop-hbase.md#8-tasks).
