@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from pyspark.sql import SparkSession
 
 from cryptopulse_spark import hbase, history
-from cryptopulse_spark.jobs.history_load import load_hbase, month_list
+from cryptopulse_spark.jobs.history_load import load_hbase, month_list, small_partitions
 
 from tests.spark.fake_hbase import FakeConnection
 
@@ -90,7 +90,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history.read_parquet(self.spark, self.root, ["ETHUSDT"]).count(), 1)
 
         connection = FakeConnection()
-        settings = SimpleNamespace(hbase_batch_size=100)
+        settings = SimpleNamespace(hbase_batch_size=100, hbase_rows_per_partition=100)
         self.assertEqual(load_hbase(settings, stored, connect_to=lambda _: connection), 2)
         load_hbase(settings, stored, connect_to=lambda _: connection)
         table = connection.table(hbase.TRADES_TABLE)
@@ -100,6 +100,19 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(cells[b"t:price"], b"67000.1")
         self.assertEqual(cells[b"t:quote_volume"], b"1340.002")
         self.assertEqual(cells[b"t:is_best_match"], b"true")
+
+    def test_a_month_is_split_into_small_ordered_partitions(self):
+        # One big partition, as read from a single .csv.gz.
+        rows = [(f"binance:BTCUSDT:{i}", i, 1782864000000 + (i * 7919) % 1000) for i in range(1000)]
+        one = self.spark.createDataFrame(rows, "event_id string, trade_id long, event_ms long").coalesce(1)
+        split = small_partitions(one, 250)
+        self.assertEqual(split.rdd.getNumPartitions(), 4)
+        sizes = split.rdd.glom().map(len).collect()
+        self.assertEqual(sum(sizes), 1000)
+        self.assertLessEqual(max(sizes), 400)  # range bounds are sampled, so roughly equal
+        # Read back partition by partition, the rows come in row-key order.
+        keys = [(r.event_ms, r.trade_id) for r in split.toLocalIterator()]
+        self.assertEqual(keys, sorted(keys))
 
     def test_month_argument(self):
         self.assertEqual(month_list("2026-07, 2026-08"), ["2026-07", "2026-08"])

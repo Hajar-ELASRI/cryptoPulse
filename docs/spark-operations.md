@@ -131,7 +131,7 @@ The job runs one query per topic with the Spark file sink and its own checkpoint
 
 ```sh
 docker compose --profile spark run --rm --no-deps spark-trades /opt/spark/bin/spark-submit \
-  --master 'local[2]' --conf spark.sql.shuffle.partitions=4 \
+  --master 'local[2]' --driver-memory 2g --conf spark.sql.shuffle.partitions=4 \
   /opt/cryptopulse/cryptopulse_spark/jobs/history_load.py --symbols BTCUSDT --months 2026-07
 ```
 
@@ -139,7 +139,7 @@ The job logs how many CSV rows were valid or rejected and why (`invalid_price`, 
 
 Row key `SYM#<epoch ms, 13 digits>#<trade_id, 12 digits>`; family `t`: `price`, `quantity`, `quote_volume`, `is_buyer_maker`, `is_best_match`, `event_id`. Decimals are stored as text without trailing zeros (`67000.10000000` becomes `67000.1`). Binance times after 2025 are microseconds; the key keeps milliseconds, and the trade id orders trades of the same millisecond.
 
-HBase is written from the Spark driver (`toLocalIterator`, batches of `HBASE_BATCH_SIZE`), like the MongoDB writes, so the Spark worker needs no HBase library. Each batch opens its own Thrift connection, because the server drops one after 60 s without a request. It is a single writer: a full BTCUSDT month (tens of millions of trades) takes a while, so start with one month.
+HBase is written from the Spark driver (`toLocalIterator`, batches of `HBASE_BATCH_SIZE`), like the MongoDB writes, so the Spark worker needs no HBase library. Each batch opens its own Thrift connection, because the server drops one after 60 s without a request. Before writing, a month is split into partitions of `HBASE_ROWS_PER_PARTITION` rows (100,000) in row-key order, because `toLocalIterator` brings one partition to the driver at a time and a month read from one `.csv.gz` is a single partition (a full month used to run out of memory). Checked locally on 1.5 million trades with a 1 GB driver: the old code failed with `OutOfMemoryError`, this one took 73 s without HBase. It is a single writer, so a full BTCUSDT month (tens of millions of trades) is long (at that rate, around an hour before the HBase time is added): run it in the background, and try a smaller symbol first.
 
 Check in `hbase shell` (`docker compose exec hbase-master hbase shell`):
 

@@ -10,6 +10,7 @@ Example:
 
 import argparse
 import logging
+import math
 import re
 import time
 
@@ -33,8 +34,22 @@ def month_list(value: str) -> list[str]:
     return months
 
 
+def small_partitions(trades, rows_per_partition: int):
+    """The same trades in partitions of about `rows_per_partition` rows, in key order.
+
+    A month comes from one `.csv.gz` (gzip cannot be split), so it is one big partition, and
+    `toLocalIterator` brings a whole partition to the driver at once: a full month ran out of
+    memory. A range split on the row-key order bounds what the driver holds, and the puts go
+    to HBase in key order.
+    """
+    count = trades.count()
+    parts = max(1, math.ceil(count / rows_per_partition))
+    return trades.repartitionByRange(parts, "event_ms", "trade_id").sortWithinPartitions("event_ms", "trade_id")
+
+
 def load_hbase(settings, trades, connect_to=hbase.connect) -> int:
-    rows = (hbase.trade_cells(row.asDict()) for row in trades.toLocalIterator())
+    split = small_partitions(trades, settings.hbase_rows_per_partition)
+    rows = (hbase.trade_cells(row.asDict()) for row in split.toLocalIterator())
     return hbase.write(settings, hbase.TRADES_TABLE, rows, settings.hbase_batch_size, connect_to)
 
 
