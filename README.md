@@ -32,7 +32,7 @@ After enabling Reddit, inspect `crypto-social` with the same Kafka console consu
 
 ## Historical import
 
-Set `HISTORY_MONTHS=3` or `6` and `HISTORY_SYMBOLS=BTCUSDT,ETHUSDT`, then run `docker compose --profile history run --rm historical-loader`. This imports the most recent **completed** calendar months. Interrupted downloads resume from `.part` files. MongoDB writes use bulk insertion and the unique trade index to retain existing records; committed batches are checkpointed in `history_imports`. See the [runbook](docs/ingestion-operations.md) for recovery and background imports. The volume can be large, so try `HISTORY_MONTHS=1` first. Binance Spot CSV timestamps from 2025 onward are microseconds; the loader accepts both microseconds and older milliseconds.
+Set `HISTORY_MONTHS=3` or `6` and `HISTORY_SYMBOLS=BTCUSDT,ETHUSDT`, then run `docker compose --profile history run --rm historical-loader`. This imports the most recent **completed** calendar months. Interrupted downloads resume from `.part` files. MongoDB writes use bulk insertion and the unique trade index to retain existing records; committed batches are checkpointed in `history_imports`. See the [runbook](docs/ingestion-operations.md) for recovery and background imports. The volume can be large, so try `HISTORY_MONTHS=1` first. Binance Spot CSV timestamps from 2025 onward are microseconds; the loader accepts both microseconds and older milliseconds. With the `hadoop` profile up, `HISTORY_HDFS_WRITES=true` also copies each archive and a gzip CSV to HDFS `history/` (the batch layer input), and `HISTORY_MONGO_WRITES=false` turns the MongoDB import off; see the [Hadoop runbook](docs/ingestion-operations.md#hadoop-et-hbase-profil-hadoop).
 
 Verify the import with `docker compose exec mongo mongosh --quiet crypto_pulse --eval 'db.trades_history.countDocuments({})'`.
 
@@ -44,7 +44,7 @@ The sentiment classifier uses the English VADER model. It produces a useful base
 
 ## Local checks
 
-Run `docker compose --profile verify run --build --rm ingestion-check` to verify MongoDB, a registered Spark worker, four Kafka topics and real trade/news/sentiment samples. The command reads without committing consumer offsets and exits nonzero if a required stream is missing.
+Run `docker compose --profile verify run --build --rm ingestion-check` to verify MongoDB, a registered Spark worker, four Kafka topics and real trade/news/sentiment samples. The command reads without committing consumer offsets and exits nonzero if a required stream is missing. Add `--checks hadoop` (with `--no-deps`) to check HDFS folders, HBase tables and the Thrift server instead.
 
 Run `python -m unittest discover -s tests -v` for local checks and `docker compose config --quiet` for Compose syntax. Parser checks use the standard library; HTTP recovery checks require `requests`, and MongoDB recovery checks run when `MONGO_TEST_URI` is set. The [runbook](docs/ingestion-operations.md) includes the container command that runs the full suite against disposable MongoDB databases.
 

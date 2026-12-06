@@ -1,4 +1,8 @@
-"""Download monthly Binance trades, insert idempotently and checkpoint committed batches."""
+"""Download monthly Binance trades, copy them to HDFS and/or insert them into MongoDB.
+
+MongoDB inserts are idempotent and checkpointed per committed batch (`history_imports`).
+HDFS copies (scripts/hdfs.py) are skipped when the file is already complete in HDFS.
+"""
 
 import csv
 import hashlib
@@ -238,9 +242,19 @@ def configured_months() -> list[str]:
     return months
 
 
+def env_flag(name: str, default: bool) -> bool:
+    value = os.getenv(name, "").strip().lower()
+    if not value:
+        return default
+    if value not in ("true", "false", "1", "0", "yes", "no"):
+        raise ValueError(f"{name} must be true or false")
+    return value in ("true", "1", "yes")
+
+
 def run() -> None:
     import requests
-    from pymongo import MongoClient
+
+    from scripts import hdfs
 
     symbols = [part.strip().upper() for part in os.getenv("HISTORY_SYMBOLS", "BTCUSDT,ETHUSDT").split(",") if part.strip()]
     if not symbols:
@@ -252,24 +266,50 @@ def run() -> None:
     batch_size = int(os.getenv("HISTORY_BATCH_SIZE", "2000"))
     if not 1 <= batch_size <= 10000:
         raise ValueError("HISTORY_BATCH_SIZE must be between 1 and 10000")
+    # docs/hadoop-hbase.md section 7: HDFS is added next to MongoDB, then MongoDB is turned off.
+    write_mongo = env_flag("HISTORY_MONGO_WRITES", True)
+    write_hdfs = env_flag("HISTORY_HDFS_WRITES", False)
+    if not (write_mongo or write_hdfs):
+        raise ValueError("HISTORY_MONGO_WRITES and HISTORY_HDFS_WRITES are both off: nothing to load")
     directory = Path(os.getenv("HISTORY_DIR", "data/history"))
     directory.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(directory).free < float(os.getenv("HISTORY_MIN_FREE_GB", "10")) * 1024**3:
         raise RuntimeError("Insufficient free space for historical import")
     session = requests.Session()
     session.headers["User-Agent"] = "CryptoPulse/0.1 educational historical importer"
-    mongo = MongoClient(os.getenv("MONGO_URI", "mongodb://localhost:27017"), serverSelectionTimeoutMS=10000)
-    collection = mongo[os.getenv("MONGO_DATABASE", "crypto_pulse")]["trades_history"]
-    state_collection = mongo[os.getenv("MONGO_DATABASE", "crypto_pulse")]["history_imports"]
-    collection.create_index([("symbol", 1), ("trade_id", 1)], unique=True)
-    collection.create_index([("symbol", 1), ("event_time", -1)])
-    if max_rows:
-        LOG.warning("Sample mode: at most %s rows per archive, not a full historical import", max_rows)
+
+    target = None
+    if write_hdfs:
+        target = hdfs.from_environment()
+        if target is None:
+            raise ValueError("HISTORY_HDFS_WRITES=true needs HDFS_WEBHDFS_URL (e.g. http://namenode:9870)")
+        client, base = target
+        if client.status(f"{base}/history") is None:
+            raise RuntimeError(f"HDFS folder {base}/history is missing: start the hadoop profile and let hadoop-init finish")
+
+    collection = state_collection = None
+    if write_mongo:
+        from pymongo import MongoClient
+
+        mongo = MongoClient(os.getenv("MONGO_URI", "mongodb://localhost:27017"), serverSelectionTimeoutMS=10000)
+        collection = mongo[os.getenv("MONGO_DATABASE", "crypto_pulse")]["trades_history"]
+        state_collection = mongo[os.getenv("MONGO_DATABASE", "crypto_pulse")]["history_imports"]
+        collection.create_index([("symbol", 1), ("trade_id", 1)], unique=True)
+        collection.create_index([("symbol", 1), ("event_time", -1)])
+        if max_rows:
+            LOG.warning("Sample mode: at most %s rows per archive, not a full historical import", max_rows)
+    else:
+        LOG.info("MongoDB writes are off (HISTORY_MONGO_WRITES=false): HDFS only")
     for symbol in symbols:
         for month in months:
             archive = download_archive(session, symbol, month, directory)
-            count = import_archive(collection, archive, symbol, batch_size, max_rows, state_collection=state_collection)
-            LOG.info("%s %s: %s new trades", symbol, month, count)
+            if target is not None:
+                # The whole archive goes to HDFS; HISTORY_MAX_ROWS limits the MongoDB import only.
+                result = hdfs.copy_archive(*target, archive, symbol, month)
+                LOG.info("%s %s: HDFS archive %s, csv %s", symbol, month, result["archive"], result["csv"])
+            if collection is not None:
+                count = import_archive(collection, archive, symbol, batch_size, max_rows, state_collection=state_collection)
+                LOG.info("%s %s: %s new trades", symbol, month, count)
 
 
 if __name__ == "__main__":
