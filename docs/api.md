@@ -31,6 +31,10 @@ Spring Boot lancé via Maven ne charge pas automatiquement `.env`. Exporter les 
 | `API_MONGO_URI` | Mongo localhost, délais 3/3/5 s | Dans Compose le nom DNS est `mongo` |
 | `MONGO_DATABASE` | `crypto_pulse` | Prioritaire sur le nom de base dans l'URI |
 | `API_CORS_ORIGINS` | localhost:5173 et localhost:3000 | Origines exactes séparées par virgules |
+| `API_HBASE_ENABLED` | `false` | Active le client HBase et son indicateur de santé |
+| `API_HBASE_ZOOKEEPER_QUORUM` | `zookeeper` | Hôte ou liste d'hôtes ZooKeeper |
+| `API_HBASE_ZOOKEEPER_PORT` | `2181` | Port client ZooKeeper |
+| `API_HBASE_ZOOKEEPER_ZNODE` | `/hbase` | Znode racine configuré par le cluster HBase |
 
 Conserver les délais dans une URI personnalisée. Aucun secret dans Git. API de développement en lecture seule, sans authentification.
 
@@ -56,6 +60,8 @@ Les indicateurs et alertes utilisent **les deux** filtres `run_id` et `mode` : p
 | `/api/analytics` | `symbol,from,to` obligatoires ; `run_id=live,limit=500,page=0` | `{symbol,from,to,run_id,indicators:[...]}`, ancien → récent |
 | `/api/replay/runs` | `limit=100,page=0` | Tableau des runs disponibles, début décroissant |
 | `/api/replay/{runId}` | `symbol,from,to` optionnels ; `limit=500,page=0` | `{run_id,indicators:[...],alerts:[...]}`, chaque tableau ancien → récent |
+| `/api/history/candles` | `symbol,interval,from,to` obligatoires ; `interval=1h` ou `1d` | Tableau de bougies HBase, ancien → récent |
+| `/api/history/trades` | `symbol,from,to` obligatoires ; `limit=50` par défaut, de 1 à 500 | Tableau de trades HBase, ancien → récent |
 
 `type` : `VOLUME_SPIKE`, `PRICE_MOVE`, `LARGE_TRADE`. `severity` : `warning`, `critical`. `label` : `positive`, `neutral`, `negative`. `/api/replay/live` est refusé. Un run inconnu donne des tableaux vides, ce qui ne constitue pas un statut de job.
 
@@ -96,6 +102,34 @@ Invoke-RestMethod 'http://localhost:8081/api/alerts?run_id=replay-btc-demo'
 
 `title` et `url` viennent du document source (`news` ou `social_posts` selon `source_topic`), lu par `_id` = `source_event_id` en une requête `$in` par page. Ils valent `null` si la source n'est pas (encore) stockée ; le frontend affiche alors l'éditeur et `source_event_id`. Pas de `summary` analytics : afficher les graphiques et les valeurs Spark. La variation provient de Spark et utilise les **clôtures** ; aucun recalcul dans l'API ou React.
 
+## History et intégration HBase
+
+Quand le profil Hadoop de l'équipe est disponible, démarrer le cluster et créer les tables `candles` et `trades_history`. L'API doit tourner dans le même réseau Compose que ZooKeeper et les serveurs HBase. Ajouter `API_HBASE_ENABLED=true` à `.env`, puis reconstruire le service `api`.
+
+```powershell
+docker compose --profile hadoop up -d
+docker compose --profile hadoop up --build -d api
+Invoke-RestMethod 'http://localhost:8081/actuator/health/hbase'
+Invoke-RestMethod 'http://localhost:8081/api/history/candles?symbol=BTCUSDT&interval=1h&from=2026-07-01T00:00:00Z&to=2026-07-04T00:00:00Z'
+Invoke-RestMethod 'http://localhost:8081/api/history/trades?symbol=BTCUSDT&from=2026-07-01T13:00:00Z&to=2026-07-01T14:00:00Z&limit=50'
+```
+
+Les deux routes retournent un tableau JSON simple. Les bornes `from` inclusive et `to` exclusive s'appliquent à `period_start` pour les bougies et à `trade_time` pour les trades. Pour charger les trades d'une bougie, passer son `period_start` et son `period_end`. La route des bougies renvoie toutes les lignes de la période. La route des trades renvoie au plus `limit` lignes et n'utilise pas `page`.
+
+Exemple de bougie.
+
+```json
+{"row_key":"BTCUSDT#1h#2026070113","symbol":"BTCUSDT","interval":"1h","period_start":"2026-07-01T13:00:00Z","period_end":"2026-07-01T14:00:00Z","open":"67010.20","high":"67390.00","low":"66905.15","close":"67288.40","base_volume":"6123.418200","quote_volume":"411235610.55","trade_count":104233,"alerts":{"volume_spike":1,"price_move":0,"large_trade":2}}
+```
+
+Exemple de trade.
+
+```json
+{"row_key":"BTCUSDT#1782910800064#003651234567","event_id":"binance:BTCUSDT:3651234567","symbol":"BTCUSDT","trade_id":3651234567,"trade_time":"2026-07-01T13:00:00.064Z","price":"67012.40","quantity":"0.00976","quote_volume":"654.04","is_buyer_maker":false}
+```
+
+Une colonne d'alerte absente vaut `0`. Les autres colonnes absentes valent `null`, notamment les prix d'une bougie quotidienne si MapReduce a chargé le volume et que Spark n'a pas encore renseigné les prix. Les trades historiques et les bougies complètes sont alimentés par les jobs Spark. Une plage sans résultat donne `200 []`. HBase désactivé ou indisponible donne `503 DATA_UNAVAILABLE` pour les lectures qui nécessitent le cluster.
+
 ## Erreurs, santé et OpenAPI
 
 `400 INVALID_ARGUMENT` : filtre invalide/manquant ; `503 DATA_UNAVAILABLE` : Mongo indisponible ; `500 INTERNAL_ERROR` : document illisible ; routes inconnues 404, méthode non supportée 405. Exemple :
@@ -104,7 +138,7 @@ Invoke-RestMethod 'http://localhost:8081/api/alerts?run_id=replay-btc-demo'
 {"code":"INVALID_ARGUMENT","message":"Unknown symbol: XYZ","timestamp":"2026-10-24T12:00:00Z"}
 ```
 
-Pas d'URI, de credentials ou de stack trace côté client. `/actuator/health` et `/actuator/health/readiness` contrôlent Mongo ; `/actuator/health/liveness` contrôle le processus. OpenAPI : `/v3/api-docs` ; Swagger : `/swagger-ui.html`.
+Les réponses d'erreur omettent les URI, identifiants de connexion et traces Java. `/actuator/health` contrôle Mongo et, si activé, la disponibilité des tables HBase. `/actuator/health/hbase` expose le contrôle HBase, `/actuator/health/readiness` la disponibilité de l'API live et de Mongo, et `/actuator/health/liveness` l'état du processus. Le contrat OpenAPI est à `/v3/api-docs` et Swagger à `/swagger-ui.html`.
 
 ## Démo et tests
 

@@ -20,6 +20,10 @@ services:
       API_MONGO_URI: ${API_MONGO_URI:-mongodb://mongo:27017/crypto_pulse?serverSelectionTimeoutMS=3000&connectTimeoutMS=3000&socketTimeoutMS=5000}
       MONGO_DATABASE: ${MONGO_DATABASE:-crypto_pulse}
       API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      API_HBASE_ENABLED: ${API_HBASE_ENABLED:-false}
+      API_HBASE_ZOOKEEPER_QUORUM: ${API_HBASE_ZOOKEEPER_QUORUM:-zookeeper}
+      API_HBASE_ZOOKEEPER_PORT: ${API_HBASE_ZOOKEEPER_PORT:-2181}
+      API_HBASE_ZOOKEEPER_ZNODE: ${API_HBASE_ZOOKEEPER_ZNODE:-/hbase}
     ports:
       - "${API_PORT:-8081}:8081"
     depends_on:
