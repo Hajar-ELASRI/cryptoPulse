@@ -118,9 +118,9 @@ services:
       - spark-master
     environment:
       SPARK_NO_DAEMONIZE: "true"
-      # One core and 512 MB per streaming job: trades, indicators and editorial run together.
-      SPARK_WORKER_CORES: "3"
-      SPARK_WORKER_MEMORY: 2g
+      # One core and 512 MB per streaming job: trades, indicators, editorial and raw run together.
+      SPARK_WORKER_CORES: "4"
+      SPARK_WORKER_MEMORY: 3g
     volumes:
       - spark-checkpoints:/opt/spark/checkpoints
 
@@ -206,6 +206,34 @@ services:
       - --conf=spark.cores.max=1
       - --conf=spark.sql.shuffle.partitions=4
       - /opt/cryptopulse/cryptopulse_spark/jobs/editorial_stream.py
+
+  spark-raw:
+    # Kafka -> HDFS raw Parquet (docs/hadoop-hbase.md). Needs HDFS: start the `hadoop` profile first.
+    image: cryptopulse-spark:dev
+    profiles: ["spark-hadoop"]
+    restart: unless-stopped
+    user: "0:0"
+    env_file: .env
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      spark-worker:
+        condition: service_started
+    volumes:
+      - spark-checkpoints:/opt/spark/checkpoints
+      - spark-ivy:/tmp/ivy
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master=spark://spark-master:7077
+      - --packages=org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9
+      - --conf=spark.jars.ivy=/tmp/ivy
+      - --conf=spark.driver.host=spark-raw
+      # Executors on spark-worker write HDFS as this user too (the driver gets it from .env).
+      - --conf=spark.executorEnv.HADOOP_USER_NAME=${HADOOP_USER_NAME:-hadoop}
+      - --conf=spark.executor.memory=512m
+      - --conf=spark.cores.max=1
+      - --conf=spark.sql.shuffle.partitions=4
+      - /opt/cryptopulse/cryptopulse_spark/jobs/raw_stream.py
 
   spark-test:
     build:
