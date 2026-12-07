@@ -95,6 +95,18 @@ class CandleTests(unittest.TestCase):
         finally:
             shutil.rmtree(empty)
 
+    def test_empty_folders_are_not_an_error(self):
+        # hadoop-init creates the folders before anything is written in them.
+        empty = tempfile.mkdtemp()
+        try:
+            os.makedirs(history.trades_path(empty))
+            os.makedirs(raw.raw_path(empty, "crypto-trades"))
+            trades = candles.combine([candles.history_source(self.spark, empty, SYMBOLS, H13, datetime(2026, 7, 2)),
+                                      candles.raw_source(self.spark, empty, SYMBOLS, H13, datetime(2026, 7, 2))])
+            self.assertEqual(trades.count(), 0)
+        finally:
+            shutil.rmtree(empty)
+
     def test_an_unreadable_folder_is_an_error(self):
         broken = tempfile.mkdtemp()
         try:

@@ -22,6 +22,10 @@ MICROS_FROM = 10**14
 
 TRADE_COLUMNS = ["event_id", "symbol", "month", "trade_id", "price", "quantity", "quote_volume",
                  "event_time", "event_ms", "is_buyer_maker", "is_best_match"]
+# Read with this schema: `hadoop-init` creates the folder empty, and Spark cannot infer a schema from nothing.
+PARQUET_SCHEMA = ("event_id string, symbol string, month string, trade_id long, price decimal(18,8), "
+                  "quantity decimal(18,8), quote_volume decimal(37,16), event_time timestamp, event_ms long, "
+                  "is_buyer_maker boolean, is_best_match boolean")
 
 
 def csv_path(root: str, symbol: str, month: str) -> str:
@@ -100,5 +104,5 @@ def write_parquet(trades: DataFrame, root: str) -> None:
 
 
 def read_parquet(spark, root: str, symbols: list[str], months: list[str] | None = None) -> DataFrame:
-    df = spark.read.parquet(trades_path(root)).filter(F.col("symbol").isin(symbols))
+    df = spark.read.schema(PARQUET_SCHEMA).parquet(trades_path(root)).filter(F.col("symbol").isin(symbols))
     return df.filter(F.col("month").isin(months)) if months else df
