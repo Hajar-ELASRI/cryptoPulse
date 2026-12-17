@@ -6,26 +6,26 @@ Développer le pipeline de transformations Big Data avec Spark Structured Stream
 
 ## Résultat attendu
 
-À partir des messages bruts des topics Kafka, produire des documents propres et enrichis dans MongoDB, puis calculer des indicateurs par minute et des alertes explicables. C'est le chantier qui matérialise la transformation demandée par l'enseignante.
+À partir des messages bruts des topics Kafka, produire des données propres et enrichies dans HBase, puis calculer des indicateurs par minute et des alertes explicables. C'est le chantier qui matérialise la transformation demandée par l'enseignante.
 
 ## À lire avant de coder
 
 - [`Contexte général`](../project-context.md)
-- [`Contrats Kafka et MongoDB`](../contracts.md)
+- [`Contrats Kafka et stockage`](../contracts.md)
 - [`Plan de travail d'origine`](../plan-travail.md)
 
-Confirmer les champs et schémas de sortie avec Hajar (productrice/infra), Mossab (API) et Mohammed (dashboard) avant de figer l'interface MongoDB.
+Confirmer les champs et schémas de sortie avec Hajar (productrice/infra), Mossab (API) et Mohammed (dashboard) avant de figer les tables HBase.
 
 ## Tâches
 
-1. Ajouter un job Spark, son schéma explicite et les paramètres de connexion Kafka/Mongo via variables d'environnement.
-2. Lire `crypto-trades`; gérer messages invalides avec logs ou collection/quarantaine documentée.
+1. Ajouter un job Spark, son schéma explicite et les paramètres de connexion Kafka/HBase via variables d'environnement.
+2. Lire `crypto-trades`; gérer messages invalides avec logs ou table de quarantaine documentée.
 3. Normaliser UTC, convertir prix/quantité en décimaux, valider les valeurs et dédupliquer par `event_id` avec watermark.
 4. Calculer `quote_volume = price × quantity`; écrire les événements Silver dans `trades` de façon idempotente.
 5. Calculer, par symbole et minute, compte de trades, volumes base/coté, min/max et prix moyen ou clôture choisi. Ajouter la variation vs fenêtre précédente.
 6. Implémenter les alertes configurables de pic de volume, mouvement important et grande transaction. Chaque alerte doit inclure la valeur observée, le seuil, l'heure et une raison lisible.
 7. Écrire dans `indicators` et `alerts`, créer/documenter index et checkpoints afin que le redémarrage ne double pas les résultats.
-8. Ajouter le replay de `trades_history` avec la même logique; isoler les sorties de replay des sorties live.
+8. Ajouter le replay de la table `trades` avec la même logique; isoler les sorties de replay des sorties live.
 9. Écrire les contrats définitifs, exemples de calcul à la main, paramètres et limites dans la documentation.
 
 ## Handoff / dépendances
@@ -37,7 +37,7 @@ Confirmer les champs et schémas de sortie avec Hajar (productrice/infra), Mossa
 
 ## Définition de terminé
 
-- Exemple connu validé du brut jusqu'à Mongo avec tous les types corrects et `quote_volume` exact.
+- Exemple connu validé du brut jusqu'à HBase avec tous les types corrects et `quote_volume` exact.
 - Doublon ignoré, valeur invalide gérée, événement retardé comportement documenté.
 - Exemple de plusieurs minutes reproduit les agrégats et la variation calculés manuellement.
 - Scénario synthétique déclenche une alerte attendue avec cause et seuil affichés.

@@ -7,6 +7,9 @@ import * as f from "../lib/format";
 import { useParam, useTz } from "../lib/settings";
 import { useApi } from "../lib/useApi";
 
+// `runs.status` in HBase. A run that is not complete has partial results.
+const STATUS_BADGE = { running: "badge-warning", complete: "badge-positive", failed: "badge-critical" };
+
 const REPLAY_CMD = `docker compose --profile spark run --rm --no-deps spark-trades /opt/spark/bin/spark-submit \\
   --master 'local[2]' --conf spark.sql.shuffle.partitions=4 \\
   /opt/cryptopulse/cryptopulse_spark/jobs/replay.py \\
@@ -32,7 +35,7 @@ export default function Replay() {
 
   return (
     <>
-      <PageHead title="Replay" description="Results of re-processing a historical period (trades_history) with the same Spark rules as live. Replay data never mixes with live data." />
+      <PageHead title="Replay" description="Results of re-processing a historical period (HBase table trades) with the same Spark rules as live. Replay data never mixes with live data." />
 
       <section className="card" aria-labelledby="runs-title">
         <div className="card-head">
@@ -54,6 +57,7 @@ export default function Replay() {
               {list.map((r) => (
                 <button key={r.run_id} type="button" className="run" aria-pressed={r.run_id === runId} onClick={() => chooseRun(r.run_id)}>
                   <span className="run-id">{r.run_id}</span>
+                  {r.status && <span><span className={`badge ${STATUS_BADGE[r.status] || "badge-neutral"}`}>{r.status}</span></span>}
                   <span className="muted text-sm">
                     {f.dateTime(r.start, tz)} → {f.dateTime(r.end, tz)} {f.tzLabel(tz)}
                   </span>
@@ -73,6 +77,7 @@ export default function Replay() {
           <Notice>
             Run <b className="num">{selected.run_id}</b> covers {f.dateTime(selected.start, tz)} → {f.dateTime(selected.end, tz)} {f.tzLabel(tz)}. Running the same
             command again rewrites exactly the same results, so this replay is reproducible.
+            {selected.status && selected.status !== "complete" && <> Its status is <b>{selected.status}</b>: the results below are partial.</>}
           </Notice>
           <div className="grid-2">
             <section className="card" aria-labelledby="rp-chart">

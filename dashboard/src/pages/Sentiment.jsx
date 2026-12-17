@@ -36,7 +36,7 @@ export default function Sentiment() {
 
   return (
     <>
-      <PageHead title="Sentiment" description="News and social posts scored by the VADER sentiment service, linked to trading pairs (collection sentiment).">
+      <PageHead title="Sentiment" description="News and social posts scored by the VADER sentiment service, linked to trading pairs (HBase table articles).">
         <SymbolPicker value={symbol} onChange={setSymbol} allowAll />
         <Select label="Label" value={label} onChange={setLabel} options={LABELS} />
         <DateTimeField label="From" value={from} onChange={setFrom} />

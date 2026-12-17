@@ -163,7 +163,7 @@ Remove-Item Env:API_TEST_MONGO_URI
 
 Les anciens champs `session_id`, `price_min/price_avg/price_last` et types minuscules ne sont plus le contrat de cette API. Régénérer les anciennes fixtures. L'exécution Spark reste extérieure à l'API : aucun POST de lancement replay.
 
-Le contrat et les tests locaux ne remplacent pas une validation du flux réel Spark → Mongo → API → React. La revue initiale et son suivi sont conservés dans [dashboard-api-review.md](dashboard-api-review.md).
+Le contrat et les tests locaux ne remplacent pas une validation du flux réel Spark → Mongo → API → React.
 
 Validation du 24 octobre 2026 : compilation et packaging réussis, 36 tests réussis (routes, contrats JSON, requêtes, filtres, erreurs, CORS, Swagger et santé). Trois tests d'intégration Mongo sont disponibles mais ignorés faute de MongoDB accessible ; Docker Engine n'est pas démarré. Aucun test de bout en bout avec React n'est annoncé comme exécuté.
 

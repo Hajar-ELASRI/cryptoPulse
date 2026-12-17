@@ -19,7 +19,7 @@ export default function Alerts() {
 
   return (
     <>
-      <PageHead title="Alerts" description="Anomalies detected by Spark (collection alerts). Each one shows the measured value, the threshold it crossed and why.">
+      <PageHead title="Alerts" description="Anomalies detected by Spark (HBase table alerts). Each one shows the measured value, the threshold it crossed and why.">
         <SymbolPicker value={symbol} onChange={setSymbol} allowAll />
         <Select label="Type" value={type} onChange={setType} options={TYPES} />
         <Select label="Severity" value={severity} onChange={setSeverity} options={SEVERITIES} />
