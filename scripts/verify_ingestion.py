@@ -108,19 +108,6 @@ def check_topics(sample_count: int, timeout: int) -> dict:
         consumer.close()
 
 
-def check_mongo() -> dict:
-    from pymongo import MongoClient
-
-    with MongoClient(os.getenv("MONGO_URI", "mongodb://localhost:27017"), serverSelectionTimeoutMS=10000) as client:
-        client.admin.command("ping")
-        db = client[os.getenv("MONGO_DATABASE", "crypto_pulse")]
-        required = {"trades_history", "trades", "news", "social_posts", "indicators", "alerts", "sentiment"}
-        missing = sorted(required - set(db.list_collection_names()))
-        indexes = db.trades_history.index_information()
-        unique_trade_index = any(index.get("unique") and index["key"] == [("symbol", 1), ("trade_id", 1)] for index in indexes.values())
-        return {"ok": not missing and unique_trade_index, "missing_collections": missing, "history_unique_index": unique_trade_index}
-
-
 def check_spark(timeout: int) -> dict:
     import requests
 
@@ -144,21 +131,34 @@ HDFS_FOLDERS = (
     "raw/trades", "raw/news", "raw/social", "raw/sentiment",
     "history/archives", "history/csv", "history/trades", "mapreduce/daily_volume",
 )
-HBASE_TABLES = {"trades_history": {"t"}, "candles": {"p", "v", "a"}}
+# Same tables and families as hbase/init/tables.rb.
+HBASE_TABLES = {
+    "trades": {"t"}, "indicators": {"i"}, "candles": {"p", "v", "a"}, "alerts": {"a"},
+    "articles": {"c", "s"}, "news_by_symbol": {"n"}, "runs": {"r"}, "rejected": {"e"},
+}
 
 
 def check_hadoop() -> dict:
-    """HDFS reachable with the section 4 folders, HBase tables and families, Thrift answering."""
-    import happybase
-
+    """HDFS reachable, with the folders of docs/hadoop-hbase.md section 4 and the HBase root."""
     from scripts import hdfs
 
-    target = hdfs.from_environment()
-    if target is None:
-        return {"ok": False, "error": "HDFS_WEBHDFS_URL is not set"}
-    client, base = target
+    client, base = hdfs.from_environment()
     missing = [folder for folder in HDFS_FOLDERS if (client.status(f"{base}/{folder}") or {}).get("type") != "DIRECTORY"]
     hbase_root = client.status("/hbase")
+    return {"ok": not missing and hbase_root is not None, "missing_folders": missing,
+            "hbase_on_hdfs": hbase_root is not None}
+
+
+def table_errors(families: dict) -> list[str]:
+    """What differs from HBASE_TABLES, given the families found for each existing table."""
+    return [f"{table}: missing" if table not in families else f"{table}: families {sorted(families[table])}"
+            for table, wanted in HBASE_TABLES.items() if set(families.get(table, ())) != wanted]
+
+
+def check_hbase() -> dict:
+    """The 8 tables with their families, each read once through Thrift."""
+    import happybase
+
     connection = happybase.Connection(
         host=os.getenv("HBASE_THRIFT_HOST", "hbase-thrift"), port=int(os.getenv("HBASE_THRIFT_PORT", "9090")),
         timeout=20_000, transport=os.getenv("HBASE_THRIFT_TRANSPORT", "buffered"),
@@ -172,28 +172,21 @@ def check_hadoop() -> dict:
             next(connection.table(table).scan(limit=1), None)
     finally:
         connection.close()
-    table_errors = [f"{table}: missing" if table not in families else f"{table}: families {families[table]}"
-                    for table, wanted in HBASE_TABLES.items() if set(families.get(table, ())) != wanted]
-    return {
-        "ok": not missing and hbase_root is not None and not table_errors,
-        "hdfs_missing_folders": missing,
-        "hbase_on_hdfs": hbase_root is not None,
-        "hbase_tables": families,
-        "hbase_errors": table_errors,
-    }
+    errors = table_errors(families)
+    return {"ok": not errors, "tables": families, "errors": errors}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=90)
-    parser.add_argument("--checks", default="mongo,spark,kafka_events",
-                        help="comma-separated: mongo, spark, kafka_events, hadoop (needs the hadoop profile)")
+    parser.add_argument("--checks", default="hadoop,hbase,spark,kafka_events",
+                        help="comma-separated: hadoop (HDFS), hbase (the 8 tables), spark, kafka_events")
     args = parser.parse_args()
     if args.samples < 1 or args.timeout < 1:
         parser.error("--samples and --timeout must be positive")
-    available = {"mongo": check_mongo, "spark": lambda: check_spark(args.timeout),
-                 "kafka_events": lambda: check_topics(args.samples, args.timeout), "hadoop": check_hadoop}
+    available = {"hadoop": check_hadoop, "hbase": check_hbase, "spark": lambda: check_spark(args.timeout),
+                 "kafka_events": lambda: check_topics(args.samples, args.timeout)}
     selected = [name.strip() for name in args.checks.split(",") if name.strip()]
     unknown = sorted(set(selected) - set(available))
     if not selected or unknown:

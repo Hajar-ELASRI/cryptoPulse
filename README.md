@@ -6,12 +6,12 @@ Start with the [complete project context](docs/project-context.md), then open th
 
 Work happens on branches named by the [branch convention](docs/branching.md) and merges into `main`. The Spark pipeline is described in [docs/spark-operations.md](docs/spark-operations.md). See the [ingestion runbook](docs/ingestion-operations.md) for operational checks, bounded history imports and connection details, and the [validation report](docs/validation-ingestion.md) for the verified state.
 
-Mossab's Spring Boot API is in [`backend/`](backend/). See the [API runbook and frontend examples](docs/api.md) for startup, configuration, demo fixtures, routes and tests. It uses Ali's Spark field names and Mohammed's dashboard response shapes, including replay run discovery. With Docker running and `.env` configured, use `docker compose up --build -d mongo api`; the API URL is `http://localhost:8081` and Swagger is at `/swagger-ui.html`. Spark executes replays externally; the API reads their results.
+Mossab's Spring Boot API is in [`backend/`](backend/). See the [API runbook and frontend examples](docs/api.md) for startup, configuration, demo fixtures, routes and tests. It uses Ali's Spark field names and Mohammed's dashboard response shapes, including replay run discovery. With Docker running and `.env` configured, use `docker compose up --build -d api`; the API URL is `http://localhost:8081` and Swagger is at `/swagger-ui.html`. Spark executes replays externally; the API reads their results.
 
 ## Start
 
 1. Install Docker Desktop and start its Linux engine.
-2. Copy `.env.example` to `.env`. The defaults start Binance, RSS, Kafka, MongoDB, Spark, and sentiment. Set Reddit OAuth credentials and a real user agent before enabling Reddit.
+2. Copy `.env.example` to `.env`. The defaults start Binance, RSS, Kafka, HDFS, HBase, Spark, and sentiment. Set Reddit OAuth credentials and a real user agent before enabling Reddit.
 3. Run `docker compose up --build -d`.
 4. Check `docker compose ps` and `docker compose logs -f binance-collector rss-collector sentiment`.
 5. Inspect events with:
@@ -22,7 +22,7 @@ Mossab's Spring Boot API is in [`backend/`](backend/). See the [API runbook and 
    docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:19092 --topic crypto-sentiment --from-beginning --max-messages 3
    ```
 
-The first run downloads large Docker images. Kafka is available to host programs at `localhost:9092` and to other containers at `kafka:19092`. MongoDB is available at `localhost:27017` and `mongo:27017`; Spark master UI is at `http://localhost:8080` and its internal URL is `spark://spark-master:7077`.
+The first run downloads large Docker images. Kafka is available to host programs at `localhost:9092` and to other containers at `kafka:19092`. HDFS is browsable at `http://localhost:9870` and the HBase master UI is at `http://localhost:16010`; containers reach HBase through Thrift at `hbase-thrift:9090` or ZooKeeper at `zookeeper:2181`. Allow at least 8 GB of memory for Docker. MongoDB still starts until the Spark jobs and the API have moved to HBase ([plan](docs/hbase-only.md)). Spark master UI is at `http://localhost:8080` and its internal URL is `spark://spark-master:7077`.
 
 ## Reddit
 
@@ -44,7 +44,7 @@ The sentiment classifier uses the English VADER model. It produces a useful base
 
 ## Local checks
 
-Run `docker compose --profile verify run --build --rm ingestion-check` to verify MongoDB, a registered Spark worker, four Kafka topics and real trade/news/sentiment samples. The command reads without committing consumer offsets and exits nonzero if a required stream is missing. Add `--checks hadoop` (with `--no-deps`) to check HDFS folders, HBase tables and the Thrift server instead.
+Run `docker compose --profile verify run --build --rm ingestion-check` to verify the HDFS folders, the 8 HBase tables, a registered Spark worker, four Kafka topics and real trade/news/sentiment samples. The command reads without committing consumer offsets and exits nonzero if a required stream is missing. To check only storage, run it with `--no-deps` and `python -m scripts.verify_ingestion --checks hadoop,hbase`.
 
 Run `python -m unittest discover -s tests -v` for local checks and `docker compose config --quiet` for Compose syntax. Parser checks use the standard library; HTTP recovery checks require `requests`, and MongoDB recovery checks run when `MONGO_TEST_URI` is set. The [runbook](docs/ingestion-operations.md) includes the container command that runs the full suite against disposable MongoDB databases.
 

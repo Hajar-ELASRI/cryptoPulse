@@ -1,11 +1,11 @@
 name: cryptopulse
 
-# Hadoop/HBase batch layer (docs/hadoop-hbase.md). Start with `docker compose --profile hadoop up -d`.
+# HDFS, ZooKeeper and HBase start by default. Only YARN, needed by the MapReduce job, is optional:
+# `docker compose --profile hadoop up -d`.
 # apache/hadoop is published for amd64 only: on Apple silicon Docker Desktop runs it emulated.
 x-hadoop-service: &hadoop-service
   image: ${HADOOP_IMAGE:-apache/hadoop:3.4.3}
   platform: linux/amd64
-  profiles: ["hadoop"]
   restart: unless-stopped
   env_file: hadoop/hadoop.env
 
@@ -50,6 +50,10 @@ services:
       - "${API_PORT:-8081}:8081"
     depends_on:
       mongo:
+        condition: service_healthy
+      hadoop-init:
+        condition: service_completed_successfully
+      hbase-thrift:
         condition: service_healthy
 
   kafka-storage-init:
@@ -163,6 +167,10 @@ services:
         condition: service_completed_successfully
       mongo-init:
         condition: service_completed_successfully
+      hadoop-init:
+        condition: service_completed_successfully
+      hbase-thrift:
+        condition: service_healthy
       spark-worker:
         condition: service_started
     volumes:
@@ -190,6 +198,10 @@ services:
         condition: service_completed_successfully
       mongo-init:
         condition: service_completed_successfully
+      hadoop-init:
+        condition: service_completed_successfully
+      hbase-thrift:
+        condition: service_healthy
       spark-worker:
         condition: service_started
     volumes:
@@ -217,6 +229,10 @@ services:
         condition: service_completed_successfully
       mongo-init:
         condition: service_completed_successfully
+      hadoop-init:
+        condition: service_completed_successfully
+      hbase-thrift:
+        condition: service_healthy
       spark-worker:
         condition: service_started
     volumes:
@@ -234,7 +250,7 @@ services:
       - /opt/cryptopulse/cryptopulse_spark/jobs/editorial_stream.py
 
   spark-raw:
-    # Kafka -> HDFS raw Parquet (docs/hadoop-hbase.md). Needs HDFS: start the `hadoop` profile first.
+    # Kafka -> HDFS raw Parquet (docs/hadoop-hbase.md).
     image: cryptopulse-spark:dev
     profiles: ["spark-hadoop"]
     restart: unless-stopped
@@ -243,6 +259,10 @@ services:
     depends_on:
       kafka-init:
         condition: service_completed_successfully
+      hadoop-init:
+        condition: service_completed_successfully
+      hbase-thrift:
+        condition: service_healthy
       spark-worker:
         condition: service_started
     volumes:
@@ -300,8 +320,10 @@ services:
     depends_on:
       kafka-init:
         condition: service_completed_successfully
-      mongo-init:
+      hadoop-init:
         condition: service_completed_successfully
+      hbase-thrift:
+        condition: service_healthy
       spark-worker:
         condition: service_started
       binance-collector:
@@ -375,6 +397,7 @@ services:
   resourcemanager:
     <<: *hadoop-service
     hostname: resourcemanager
+    profiles: ["hadoop"]
     command: ["yarn", "resourcemanager"]
     depends_on:
       namenode:
@@ -391,6 +414,7 @@ services:
     # Runs the MapReduce tasks; Hadoop Streaming needs the python3 of this image.
     <<: *hadoop-service
     hostname: nodemanager
+    profiles: ["hadoop"]
     command: ["yarn", "nodemanager"]
     depends_on:
       resourcemanager:
@@ -401,7 +425,6 @@ services:
   zookeeper:
     image: ${ZOOKEEPER_IMAGE:-zookeeper:3.9.7}
     hostname: zookeeper
-    profiles: ["hadoop"]
     restart: unless-stopped
     environment:
       ZOO_4LW_COMMANDS_WHITELIST: ruok,srvr,mntr
@@ -444,6 +467,13 @@ services:
     depends_on:
       hbase-master:
         condition: service_healthy
+    healthcheck:
+      # The server name appears in JMX only once the master has accepted this RegionServer.
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:16030/jmx?qry=Hadoop:service=HBase,name=RegionServer,sub=Server' | grep -q 'tag.serverName.: .hbase-regionserver,'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
 
   hbase-thrift:
     # Thrift v1, buffered transport and binary protocol: what happybase (Spark jobs) expects.
@@ -462,7 +492,7 @@ services:
       retries: 30
 
   hadoop-init:
-    # HDFS folders (section 4) and HBase tables (section 5). Idempotent; Exited (0) is normal.
+    # HDFS folders and the 8 HBase tables. Idempotent; Exited (0) is normal.
     <<: *hbase-service
     restart: "no"
     command: ["bash", "/opt/cryptopulse/init/hadoop-init.sh"]
@@ -472,7 +502,7 @@ services:
       hbase-master:
         condition: service_healthy
       hbase-regionserver:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   kafka-data:

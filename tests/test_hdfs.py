@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from scripts import hdfs
@@ -89,6 +90,14 @@ class CopyTests(unittest.TestCase):
             archive = make_archive(Path(temporary))
             result = hdfs.copy_archive(client, "/cryptopulse", archive, "BTCUSDT", "2026-07")
         self.assertEqual(result["archive"], "copied")
+
+
+class EnvironmentTests(unittest.TestCase):
+    def test_defaults_are_the_compose_services(self):
+        # A .env older than the HDFS settings must still reach the cluster.
+        with patch.dict("os.environ", {}, clear=True):
+            client, base = hdfs.from_environment(session=object())
+        self.assertEqual((client.url, client.user, base), ("http://namenode:9870", "hadoop", "/cryptopulse"))
 
 
 class FakeResponse:

@@ -174,10 +174,8 @@ def copy_archive(client: WebHdfs, base: str, archive: Path, symbol: str, month: 
     return result
 
 
-def from_environment(session=None) -> tuple[WebHdfs, str] | None:
-    """Client and base path from HDFS_WEBHDFS_URL and HDFS_ROOT; None when HDFS is not configured."""
-    url = os.getenv("HDFS_WEBHDFS_URL", "").strip()
-    if not url:
-        return None
+def from_environment(session=None) -> tuple[WebHdfs, str]:
+    """Client and base path from HDFS_WEBHDFS_URL and HDFS_ROOT (defaults: the Compose services)."""
+    url = os.getenv("HDFS_WEBHDFS_URL", "").strip() or "http://namenode:9870"
     base = hdfs_base_path(os.getenv("HDFS_ROOT", "hdfs://namenode:8020/cryptopulse"))
     return WebHdfs(url, os.getenv("HADOOP_USER_NAME", "hadoop"), session=session), base
