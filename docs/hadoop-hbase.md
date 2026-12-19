@@ -1,5 +1,7 @@
 # CryptoPulse — HDFS, MapReduce and HBase (plan v1)
 
+> **Storage plan replaced.** MongoDB is being removed and HBase becomes the only database: follow [hbase-only.md](hbase-only.md) for the tables, links and tasks. The HDFS layout (section 4), the `candles` table (section 5) and the MapReduce job below still apply.
+
 This is the plan for adding the Hadoop part of the course (HDFS, MapReduce on YARN, HBase) to CryptoPulse. Nothing that works today is replaced. The new pieces form a **batch layer** next to the existing streaming pipeline (a Lambda architecture). Read sections 1–6 together, then your own task in section 8.
 
 The decisions below were reviewed before being written down. Change one only by announcing it to the team and updating this file first, the same rule as `contracts.md`.

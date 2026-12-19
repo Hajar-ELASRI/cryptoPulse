@@ -1,4 +1,4 @@
-"""Stage the same Binance monthly archives without requiring Docker or MongoDB."""
+"""Stage the same Binance monthly archives without requiring Docker."""
 
 import json
 import logging

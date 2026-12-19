@@ -76,3 +76,21 @@ La nouvelle version de l'importeur tourne dans `cryptopulse-history-btc-eth`, av
 ### Suivi Reddit au 24 octobre 2026
 
 La demande d'accès API a été soumise. Un e-mail de Reddit Support confirme sa réception, sans confirmer son approbation. Le collecteur reste en attente des accès autorisés et de sa validation réelle. Les coordonnées personnelles, captures de messagerie et éventuels secrets ne sont pas nécessaires au dépôt.
+
+## Passage à HBase — 19 décembre 2026
+
+Partie Hajar de [hbase-only.md](hbase-only.md), contrôlée sur la machine de Hajar avec un cluster Hadoop/HBase existant. Les sections précédentes décrivent l'ancien stockage et restent comme trace datée.
+
+Vérifié :
+
+- `hadoop-init` crée les 8 tables; une seconde exécution affiche `present` partout et ne change rien. `trades` a 3 régions, `alerts` une seule, `rejected` expire après 30 jours.
+- `verify_ingestion --checks hadoop,hbase` retourne `ok: true`.
+- Le contrôle de santé du RegionServer échoue tant que le master ne l'a pas accepté, puis réussit.
+- BTCUSDT juillet 2026 est dans HDFS (archive de 630 474 474 octets et CSV gzip). Une relance du chargeur n'écrit rien.
+- BNBBTC janvier 2025 copié dans un dossier HDFS temporaire, supprimé ensuite : **1 382 513 lignes** dans le CSV gzip, le même compte qu'en octobre.
+
+Pas encore vérifié :
+
+- un `docker compose up -d` complet sur des volumes neufs, avec Kafka, Spark, l'API et HBase ensemble (mémoire comprise);
+- `demo_burst` avec les nouveaux identifiants à 12 chiffres, de Kafka jusqu'aux alertes (la forme des identifiants est testée);
+- les tables avec de vraies écritures : elles attendent les jobs d'Ali.
