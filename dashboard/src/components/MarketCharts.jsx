@@ -65,7 +65,7 @@ export default function MarketCharts({ indicators, alerts = [], symbol, height =
           <Tooltip content={<TooltipBox tz={tz} quote={quote} />} />
           <Line type="monotone" dataKey="close" stroke="var(--color-chart-line)" strokeWidth={1.75} dot={false} isAnimationActive={!reduced} name="Close" />
           {markers.map(({ a, d }) => (
-            <ReferenceDot key={a._id || `${a.type}-${a.event_time}`} x={d.t} y={d.close} shape={(p) => <Marker {...p} payload={a} />} ifOverflow="extendDomain" />
+            <ReferenceDot key={a._id || `${a.type}-${a.event_time}-${a.ref_event_id ?? ""}`} x={d.t} y={d.close} shape={(p) => <Marker {...p} payload={a} />} ifOverflow="extendDomain" />
           ))}
         </LineChart>
       </ResponsiveContainer>
