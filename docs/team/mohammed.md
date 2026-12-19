@@ -11,7 +11,7 @@ Donner une interface simple qui rend visibles les transformations Big Data : ind
 ## À lire avant de coder
 
 - [`Contexte général`](../project-context.md)
-- [`Contrats Kafka et MongoDB`](../contracts.md)
+- [`Contrats Kafka et stockage`](../contracts.md)
 - [`Plan de travail d'origine`](../plan-travail.md)
 
 Coordonner les besoins des écrans et le format de réponse avec Mossab (API) et Ali (transformations). Démarrer avec mocks conformes au contrat si leurs composants ne sont pas encore disponibles.
@@ -44,4 +44,4 @@ Coordonner les besoins des écrans et le format de réponse avec Mossab (API) et
 
 ## Hors périmètre principal
 
-Ne pas recalculer les agrégats/alertes dans React et ne pas accéder directement à MongoDB ou Kafka. Mossab est le seul propriétaire de l'API backend.
+Ne pas recalculer les agrégats/alertes dans React et ne pas accéder directement à HBase, HDFS ou Kafka. Mossab est le seul propriétaire de l'API backend.

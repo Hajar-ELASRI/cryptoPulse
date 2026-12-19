@@ -81,7 +81,7 @@ class HistoryApiTest {
     }
 
     @Test void tradesUsePaddedBoundsAndExposeExactDecimalsAndNumericTradeId() throws Exception {
-        Table table = scan("trades_history", row("BTCUSDT#1782910800064#003651234567", Map.of(
+        Table table = scan("trades", row("BTCUSDT#1782910800064#003651234567", Map.of(
                 "t:event_id", "binance:BTCUSDT:3651234567", "t:price", "67012.40",
                 "t:quantity", "0.00976", "t:quote_volume", "654.04", "t:is_buyer_maker", "false")));
         mvc.perform(get("/api/history/trades?" + PERIOD + "&limit=1"))
@@ -97,10 +97,13 @@ class HistoryApiTest {
         assertEquals("BTCUSDT#1782910800000#", Bytes.toString(scan.getStartRow()));
         assertEquals("BTCUSDT#1782914400000#", Bytes.toString(scan.getStopRow()));
         assertEquals(1, scan.getLimit());
+        var filter = (org.apache.hadoop.hbase.filter.SingleColumnValueFilter) scan.getFilter();
+        assertEquals(org.apache.hadoop.hbase.CompareOperator.NOT_EQUAL, filter.getCompareOperator());
+        assertEquals("demo-burst", Bytes.toString(filter.getComparator().getValue()));
     }
 
     @Test void emptyScansReturnArraysAndUseDefaultTradeLimit() throws Exception {
-        Table table = scan("trades_history");
+        Table table = scan("trades");
         mvc.perform(get("/api/history/trades?" + PERIOD)).andExpect(status().isOk()).andExpect(content().json("[]"));
         assertEquals(50, captured(table).getLimit());
         scan("candles");
@@ -121,7 +124,7 @@ class HistoryApiTest {
     @Test void reportsUnavailableOnAReadFailureAndClosesScannerAndTable() throws Exception {
         Table table = mock(Table.class);
         ResultScanner scanner = mock(ResultScanner.class);
-        when(connection.getTable(TableName.valueOf("trades_history"))).thenReturn(table);
+        when(connection.getTable(TableName.valueOf("trades"))).thenReturn(table);
         when(table.getScanner(any(Scan.class))).thenReturn(scanner);
         when(scanner.next()).thenThrow(new IOException("Private HBase host"));
 
@@ -153,7 +156,7 @@ class HistoryApiTest {
         return table;
     }
 
-    private static Result row(String rowKey, Map<String, String> columns) {
+    static Result row(String rowKey, Map<String, String> columns) {
         var cells = new ArrayList<Cell>();
         columns.forEach((key, value) -> {
             String[] address = key.split(":");

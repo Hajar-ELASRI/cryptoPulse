@@ -1,63 +1,74 @@
 # « Qui pointe vers quoi ? » : fiche de réponse
 
-Fiche de Mohammed pour la question du prof (tâche 5 de [hadoop-hbase.md](../hadoop-hbase.md#8-tasks)). Le schéma qui va avec : [data-map.svg](../data-map.svg).
+Fiche de Mohammed pour la question du prof (plan : [hbase-only.md](../hbase-only.md)). Le schéma qui va avec : [data-map.svg](../data-map.svg).
 
-## 1. La phrase à retenir
+## 1. Les phrases à retenir
 
-> Un trade a **un seul identifiant** : `event_id = binance:SYMBOLE:trade_id`.
-> On retrouve **la même valeur** dans Kafka, MongoDB, HDFS et HBase.
+> **HDFS garde tout tel que c'est arrivé ; HBase répond à toutes les questions de l'application.**
+>
+> Un trade a **un seul identifiant**, `event_id = binance:SYMBOLE:trade_id`, le même dans Kafka, HDFS et HBase.
+>
+> Dans HBase, **une référence est une clé de ligne** (ou un morceau de clé). Il n'y a ni jointure ni clé étrangère.
 
-## 2. Suivre un trade
+## 2. Suivre un trade jusqu'à son alerte
 
-Exemple : `binance:BTCUSDT:123456789` (le 1er juillet 2026 à 00:00:06.739 UTC).
+Exemple réel reçu en direct : `binance:BTCUSDT:6790368835`, le 25 octobre 2026 à 22:01:18.185 UTC (1,61344 BTC à 80 466 USDT, soit 129 827 USDT, au-dessus du seuil de 100 000).
 
 | # | Où | Ce qu'on montre |
 |---|---|---|
-| 1 | **Kafka**, topic `crypto-trades` | la **clé** du message = `binance:BTCUSDT:123456789` |
-| 2 | **MongoDB**, collection `trades` | `_id` = `binance:BTCUSDT:123456789` |
-| 3 | **HDFS**, `/cryptopulse/raw/trades/date=2026-07-01/symbol=BTCUSDT/` | colonne `event_id` = même valeur |
-| 4 | **HBase**, table `trades_history` | `t:event_id` = même valeur, et le `trade_id` est dans la clé de ligne `BTCUSDT#1782864006739#000123456789` |
+| 1 | **Kafka**, topic `crypto-trades` | la **clé** du message = `binance:BTCUSDT:6790368835` |
+| 2 | **HDFS**, `/cryptopulse/raw/trades/date=2026-10-25/symbol=BTCUSDT/` | colonne `event_id` = même valeur |
+| 3 | **HBase `trades`** | clé `BTCUSDT#1792965678185#006790368835`, `t:event_id` = même valeur |
+| 4 | **HBase `alerts`** | clé `live#BTCUSDT#1792965678185#LARGE_TRADE#006790368835`, `a:ref_trade` = la clé de l'étape 3 |
 
-Clé HBase = **symbole # temps en ms (13 chiffres) # trade_id (12 chiffres)**. Les zéros devant gardent l'ordre du temps.
+Clé de `trades` = **symbole # temps en ms (13 chiffres) # trade_id (12 chiffres)**. Les zéros devant gardent l'ordre.
 
-## 3. Les autres liens (une ligne chacun)
+Les valeurs du trade et de l'alerte viennent de nos données réelles. Les clés HBase sont construites selon le plan : **à vérifier sur le cluster** quand les nouvelles tables seront remplies.
 
-- `trades_rejected._id` = `topic:partition:offset`. C'est le même trio que dans HDFS `raw`.
-- `alerts.ref_event_id` → `trades._id` : le trade qui a déclenché un `LARGE_TRADE`.
-- `sentiment.source_event_id` → `news._id` ou `social_posts._id`.
-- `sentiment.trade_symbols` → `indicators.symbol`.
-- Dossier HDFS `symbol=BTCUSDT/` = préfixe `BTCUSDT#` des clés HBase : on découpe les données de la même façon.
-- HBase `candles` `BTCUSDT#1h#2026070113` = la même heure que les 60 `indicators` live de MongoDB. On les compare, ce n'est pas une référence.
-- `candles` `a:*` = **nombre** d'alertes live de la période.
-- `candles` `v:quote` et `v:trades` (lignes `1d`) viennent du job **MapReduce**, chargés avec **ImportTsv**, avec la même clé.
-- `replay.py --source hbase` lit `trades_history` et écrit des `indicators` avec `run_id = replay-…`.
+## 3. Les liens entre les tables
 
-## 4. La différence à dire
+| Depuis | Champ | Vers |
+|---|---|---|
+| `alerts` | `a:ref_trade` | une ligne de `trades` (gros trade) |
+| `alerts` | `a:ref_indicator` | une ligne de `indicators` (pic de volume, mouvement de prix) |
+| `indicators`, `alerts` | début de la clé (`run`) | une ligne de `runs` |
+| `news_by_symbol` | fin de la clé (`event_id`) | une ligne de `articles` |
+| `candles` | `SYM` + période dans la clé | les `trades` de la période |
+| `candles` | `a:*` | le **nombre** d'alertes `live` de la période |
+| `candles` (`1d`) | `v:quote`, `v:trades` | la sortie MapReduce dans HDFS, même clé (ImportTsv) |
+| `rejected` | toute la clé `topic#partition#offset` | le même message dans HDFS `raw/` |
 
-- **MongoDB** relie les documents par `_id`. L'application suit la référence.
-- **HBase** n'a pas de jointure. Le chemin d'accès est **dans la clé de ligne** (symbole, puis temps). Chaque lecture est **un seul scan** d'une plage de clés.
+**Si le prof demande « qui vérifie ces liens ? »** : personne dans HBase. Notre code écrit d'abord la ligne visée, puis celle qui pointe dessus. Si un job s'arrête au milieu, on le relance : il réécrit les mêmes clés.
+
+## 4. Les « pourquoi »
+
+| Question | Réponse |
+|---|---|
+| Une seule table `trades` pour le direct et l'historique ? | C'est la même chose venue de deux sources : les deux copies ont la même clé, donc une seule ligne. |
+| `indicators` et `candles` séparées ? | Les indicateurs sont rapides, par minute et par run. Les bougies sont calculées plus tard à partir des données complètes de HDFS. |
+| Le sentiment dans `articles` ? | Un article a un seul sentiment ; une autre table ajouterait juste une jointure. Deux familles (`c`, `s`) car deux messages différents. |
+| Pourquoi `news_by_symbol` ? | `articles` est triée par id : impossible d'y demander « les dernières nouvelles BTC ». C'est un index fait à la main. |
+| `run` en premier dans `indicators` et `alerts` ? | Chaque lecture concerne un seul run, et les replays restent séparés du direct. |
+| Le symbole avant le temps ? | La période d'un symbole forme un bloc de lignes voisines : un seul scan. |
+| `live#…` crée-t-il un point chaud ? | Oui, les écritures live vont sur une région. Acceptable avec 2 symboles et un RegionServer. |
+| Des trades dans HBase **et** HDFS ? | HDFS sert à lire des fichiers entiers et à reconstruire ; HBase à trouver vite un trade ou une courte période. Le prix : deux copies. |
 
 ## 5. Le jour de la démo : prendre une vraie valeur
 
-Les valeurs ci-dessus sont des exemples. Avant la présentation, remplacez-les par un vrai trade :
+```sh
+docker compose exec hbase-master hbase shell
+```
 
-1. MongoDB, prendre un trade :
-   ```sh
-   docker compose exec mongo mongosh --quiet crypto_pulse --eval 'db.trades.findOne({symbol: "BTCUSDT"}, {_id: 1, trade_id: 1, event_time: 1})'
-   ```
-2. Kafka, voir la clé des messages :
-   ```sh
-   docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:19092 --topic crypto-trades --property print.key=true --max-messages 3
-   ```
-3. HDFS, montrer la partition du jour :
-   ```sh
-   docker compose exec namenode hdfs dfs -ls /cryptopulse/raw/trades/date=2026-07-01/symbol=BTCUSDT/
-   ```
-4. HBase, lire la ligne :
-   ```sh
-   docker compose exec hbase-master hbase shell
-   scan 'trades_history', {STARTROW => 'BTCUSDT#1782864006739', LIMIT => 1}
-   ```
-   Ou plus simple : la page **History** du dashboard affiche la clé de ligne de chaque trade.
+Dans le shell, les 3 dernières alertes BTC (`$` est le caractère juste après `#`) :
 
-Un trade live se retrouve dans HBase quand l'archive Binance de son mois est chargée. Pour un trade live tout récent, montrez les étapes 1 à 3, puis faites l'étape 4 avec un trade du mois chargé.
+```text
+scan 'alerts', {STARTROW => 'live#BTCUSDT$', STOPROW => 'live#BTCUSDT#', REVERSED => true, LIMIT => 3}
+```
+
+Prendre la valeur de `a:ref_trade` d'une alerte `LARGE_TRADE`, puis :
+
+```text
+get 'trades', 'BTCUSDT#1792965678185#006790368835'
+```
+
+Le `t:event_id` obtenu est aussi la clé du message Kafka et la colonne `event_id` dans HDFS.

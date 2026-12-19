@@ -1,75 +1,130 @@
 package com.cryptopulse.api;
-import org.bson.Document;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.aggregation.Aggregation;
-import org.springframework.data.mongodb.core.aggregation.AggregationOperation;
-import org.springframework.data.mongodb.core.aggregation.AggregationOptions;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
-import org.springframework.stereotype.Repository;
-import java.time.Duration;
+
+import java.io.IOException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Date;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+
+import org.apache.hadoop.hbase.CompareOperator;
+import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.client.Connection;
+import org.apache.hadoop.hbase.client.Get;
+import org.apache.hadoop.hbase.client.Result;
+import org.apache.hadoop.hbase.client.Scan;
+import org.apache.hadoop.hbase.filter.FilterList;
+import org.apache.hadoop.hbase.filter.SingleColumnValueFilter;
+import org.apache.hadoop.hbase.util.Bytes;
+import org.springframework.beans.factory.BeanCreationException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Repository;
+
 @Repository
 class MarketRepository {
-    private final MongoTemplate mongo;
-    MarketRepository(MongoTemplate mongo) { this.mongo = mongo; }
-    List<Document> find(String collection, String timeField, MarketFilter filter) {
-        return mongo.find(query(collection, timeField, filter), Document.class, collection);
+    static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("uuuuMMddHHmm", Locale.ROOT)
+            .withZone(ZoneOffset.UTC);
+    private final ObjectProvider<Connection> connections;
+
+    MarketRepository(ObjectProvider<Connection> connections) {
+        this.connections = connections;
     }
-    /** Title and url of editorial sources (news, social_posts) by `_id` = `event_id`. */
-    List<Document> titles(String collection, Collection<String> ids) {
-        if (ids.isEmpty()) return List.of();
-        Query query = new Query(Criteria.where("_id").in(ids));
-        query.fields().include("title").include("url");
-        return mongo.find(query, Document.class, collection);
-    }
-    static Query query(String collection, String timeField, MarketFilter f) {
-        List<Criteria> clauses = new ArrayList<>();
-        if (!collection.equals("sentiment")) {
-            clauses.add(Criteria.where("run_id").is(f.runId()));
-            clauses.add(Criteria.where("mode").is(f.runId().equals("live") ? "live" : "replay"));
+
+    List<Result> market(String table, MarketFilter f) {
+        boolean minutes = table.equals("indicators");
+        var rows = new ArrayList<Result>();
+        var symbols = f.symbol() == null ? MarketFilter.SYMBOLS : List.of(f.symbol());
+        for (String symbol : symbols) {
+            String prefix = f.runId() + "#" + symbol + "#";
+            Scan scan = range(prefix, minutes, f);
+            if (scan == null) continue;
+            if (!minutes) {
+                FilterList filters = new FilterList();
+                if (f.type() != null) filters.addFilter(equal("a", "type", f.type()));
+                if (f.severity() != null) filters.addFilter(equal("a", "severity", f.severity()));
+                if (!filters.getFilters().isEmpty()) scan.setFilter(filters);
+            }
+            rows.addAll(scan(table, scan));
         }
-        if (f.symbol() != null) clauses.add(Criteria.where(collection.equals("sentiment") ? "trade_symbols" : "symbol").is(f.symbol()));
-        if (f.type() != null) clauses.add(Criteria.where("type").is(f.type()));
-        if (f.severity() != null) clauses.add(Criteria.where("severity").is(f.severity()));
-        if (f.label() != null) clauses.add(Criteria.where("label").is(f.label()));
-        if (f.from() != null || f.to() != null) {
-            Criteria time = Criteria.where(timeField);
-            if (f.from() != null) time.gte(Date.from(f.from()));
-            if (f.to() != null) time.lt(Date.from(f.to()));
-            clauses.add(time);
+        // Within a run the fixed-width time is the third key part. Tie-break by the full key.
+        if (symbols.size() > 1) {
+            Comparator<Result> order = Comparator.comparing((Result r) -> key(r).split("#", 4)[2])
+                    .thenComparing(MarketRepository::key);
+            rows.sort(f.ascending() ? order : order.reversed());
         }
-        Query query = clauses.isEmpty() ? new Query() : new Query(new Criteria().andOperator(clauses));
-        var direction = f.ascending() ? Sort.Direction.ASC : Sort.Direction.DESC;
-        return query.with(Sort.by(direction, timeField, "_id")).skip((long) f.page() * f.limit()).limit(f.limit());
+        return page(rows, f);
     }
-    List<Document> runs(int page, int limit) {
-        List<AggregationOperation> operations = runPipeline(page, limit).stream()
-            .<AggregationOperation>map(document -> context -> document).toList();
-        return mongo.aggregate(Aggregation.newAggregation(operations).withOptions(
-            AggregationOptions.builder().maxTime(Duration.ofSeconds(5)).build()), "indicators", Document.class).getMappedResults();
+
+    List<Result> news(MarketFilter f) {
+        String prefix = (f.symbol() == null ? "ALL" : f.symbol()) + "#";
+        Scan scan = range(prefix, false, f);
+        if (scan == null) return List.of();
+        if (f.label() != null) scan.setFilter(equal("n", "label", f.label()));
+        return page(scan("news_by_symbol", scan), f);
     }
-    static List<Document> runPipeline(int page, int limit) {
-        Document match = new Document("mode", "replay").append("run_id", new Document("$type", "string").append("$nin", List.of("", "live")));
-        Document indicators = new Document("run_id", 1).append("symbol", 1).append("start", "$window_start")
-            .append("end", "$window_end").append("indicator_count", new Document("$literal", 1))
-            .append("alert_count", new Document("$literal", 0));
-        Document alerts = new Document("run_id", 1).append("symbol", 1).append("start", "$event_time")
-            .append("end", "$event_time").append("indicator_count", new Document("$literal", 0))
-            .append("alert_count", new Document("$literal", 1));
-        return List.of(new Document("$match", match), new Document("$project", indicators),
-            new Document("$unionWith", new Document("coll", "alerts").append("pipeline", List.of(
-                new Document("$match", match), new Document("$project", alerts)))),
-            new Document("$group", new Document("_id", "$run_id").append("symbols", new Document("$addToSet", "$symbol"))
-                .append("start", new Document("$min", "$start")).append("end", new Document("$max", "$end"))
-                .append("indicator_count", new Document("$sum", "$indicator_count"))
-                .append("alert_count", new Document("$sum", "$alert_count"))),
-            new Document("$sort", new Document("start", -1).append("_id", 1)),
-            new Document("$skip", (long) page * limit), new Document("$limit", limit));
+
+    Result[] articles(List<String> ids) {
+        if (ids.isEmpty()) return new Result[0];
+        var gets = ids.stream().map(id -> new Get(Bytes.toBytes(id))).toList();
+        try (var table = connections.getObject().getTable(TableName.valueOf("articles"))) {
+            return table.get(gets);
+        } catch (IOException | BeanCreationException e) {
+            throw new Unavailable(e);
+        }
+    }
+
+    List<Result> runs() {
+        return scan("runs", new Scan().addFamily(Bytes.toBytes("r")));
+    }
+
+    private List<Result> scan(String name, Scan scan) {
+        try (var table = connections.getObject().getTable(TableName.valueOf(name));
+             var scanner = table.getScanner(scan)) {
+            var rows = new ArrayList<Result>();
+            for (Result row; (row = scanner.next()) != null;) rows.add(row);
+            return rows;
+        } catch (IOException | BeanCreationException e) {
+            throw new Unavailable(e);
+        }
+    }
+
+    static String key(Result row) {
+        return Bytes.toString(row.getRow());
+    }
+
+    private static List<Result> page(List<Result> rows, MarketFilter f) {
+        return rows.stream().skip((long) f.page() * f.limit()).limit(f.limit()).toList();
+    }
+
+    private static SingleColumnValueFilter equal(String family, String column, String value) {
+        var filter = new SingleColumnValueFilter(Bytes.toBytes(family), Bytes.toBytes(column),
+                CompareOperator.EQUAL, Bytes.toBytes(value));
+        filter.setFilterIfMissing(true);
+        return filter;
+    }
+
+    static Scan range(String prefix, boolean minutes, MarketFilter f) {
+        String lower = f.from() == null ? prefix : prefix + bound(f.from(), minutes);
+        // All prefixes end in '#'. Its successor '$' is the exclusive end of this prefix.
+        String upper = f.to() == null ? prefix.substring(0, prefix.length() - 1) + "$" : prefix + bound(f.to(), minutes);
+        if (lower.compareTo(upper) >= 0) return null;
+        Scan scan = new Scan().setLimit((f.page() + 1) * f.limit());
+        if (f.ascending()) return scan.withStartRow(Bytes.toBytes(lower), true).withStopRow(Bytes.toBytes(upper), false);
+        return scan.setReversed(true).withStartRow(Bytes.toBytes(upper), false).withStopRow(Bytes.toBytes(lower), true);
+    }
+
+    private static String bound(Instant time, boolean minutes) {
+        var unit = minutes ? ChronoUnit.MINUTES : ChronoUnit.MILLIS;
+        Instant floor = time.truncatedTo(unit);
+        Instant ceil = floor.equals(time) ? floor : floor.plus(1, unit);
+        return minutes ? MINUTE.format(ceil) : String.format(Locale.ROOT, "%013d#", ceil.toEpochMilli());
+    }
+
+    static class Unavailable extends RuntimeException {
+        Unavailable(Throwable cause) { super(cause); }
     }
 }
 

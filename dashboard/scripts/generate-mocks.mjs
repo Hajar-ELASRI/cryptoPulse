@@ -156,7 +156,7 @@ const sentiment = headlines.map(([assets, title, label, score], i) => {
 }).reverse();
 
 const runs = [{
-  run_id: "replay-btc-demo", symbols: ["BTCUSDT"],
+  run_id: "replay-btc-demo", status: "complete", symbols: ["BTCUSDT"],
   start: replay.indicators[0].window_start, end: replay.indicators.at(-1).window_end,
   indicator_count: replay.indicators.length, alert_count: replay.alerts.length,
 }];

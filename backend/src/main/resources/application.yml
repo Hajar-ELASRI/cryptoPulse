@@ -7,10 +7,6 @@ server:
 spring:
   application:
     name: cryptopulse-api
-  data:
-    mongodb:
-      uri: ${API_MONGO_URI:mongodb://localhost:27017/crypto_pulse?serverSelectionTimeoutMS=3000&connectTimeoutMS=3000&socketTimeoutMS=5000}
-      database: ${MONGO_DATABASE:crypto_pulse}
   jackson:
     property-naming-strategy: SNAKE_CASE
     serialization:
@@ -31,12 +27,11 @@ management:
           include: livenessState
           show-components: never
         readiness:
-          include: readinessState,mongo
+          include: readinessState,hbase
           show-components: never
 api:
   cors-origins: ${API_CORS_ORIGINS:http://localhost:5173,http://localhost:3000}
   history:
-    enabled: ${API_HBASE_ENABLED:false}
     zookeeper-quorum: ${API_HBASE_ZOOKEEPER_QUORUM:zookeeper}
     zookeeper-port: ${API_HBASE_ZOOKEEPER_PORT:2181}
     zookeeper-znode: ${API_HBASE_ZOOKEEPER_ZNODE:/hbase}

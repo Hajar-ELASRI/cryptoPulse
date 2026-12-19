@@ -1,84 +1,98 @@
 package com.cryptopulse.api;
-import org.bson.Document;
-import org.bson.types.Decimal128;
-import org.springframework.stereotype.Service;
-import java.math.BigDecimal;
+
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Date;
-import java.util.HashMap;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
+
+import org.apache.hadoop.hbase.client.Result;
+import org.springframework.stereotype.Service;
+
 import static com.cryptopulse.api.ApiModels.*;
+import static com.cryptopulse.api.HistoryRepository.value;
+import static com.cryptopulse.api.MarketRepository.key;
+
 @Service
 class MarketService {
     private final MarketRepository repository;
+
     MarketService(MarketRepository repository) { this.repository = repository; }
+
     List<Indicator> indicators(MarketFilter f) {
-        return read("indicators", "window_start", f, d -> new Indicator(d.getString("symbol"),
-            d.getString("run_id"), d.getString("mode"), time(d, "window_start"), time(d, "window_end"),
-            ((Number) d.get("trade_count")).longValue(), decimal(d, "base_volume"), decimal(d, "quote_volume"),
-            decimal(d, "min_price"), decimal(d, "max_price"), decimal(d, "avg_price"), decimal(d, "open_price"),
-            decimal(d, "close_price"), decimal(d, "change_pct"), time(d, "prev_window_start"), time(d, "updated_at")));
+        return repository.market("indicators", f).stream().map(row -> {
+            String[] parts = key(row).split("#");
+            Instant start = LocalDateTime.parse(parts[2], MarketRepository.MINUTE).toInstant(ZoneOffset.UTC);
+            return new Indicator(parts[1], parts[0], mode(parts[0]), start, start.plusSeconds(60),
+                    count(row, "i", "trade_count"), value(row, "i", "base_volume"), value(row, "i", "quote_volume"),
+                    value(row, "i", "min_price"), value(row, "i", "max_price"), value(row, "i", "avg_price"),
+                    value(row, "i", "open_price"), value(row, "i", "close_price"), value(row, "i", "change_pct"),
+                    time(row, "i", "prev_window_start"), time(row, "i", "updated_at"));
+        }).toList();
     }
+
     List<Alert> alerts(MarketFilter f) {
-        return read("alerts", "event_time", f, d -> new Alert(d.getString("symbol"), d.getString("run_id"),
-            d.getString("mode"), d.getString("type"), d.getString("severity"), time(d, "event_time"),
-            time(d, "window_start"), decimal(d, "observed_value"), decimal(d, "threshold"), decimal(d, "baseline"),
-            d.getString("unit"), d.getString("reason"), d.getString("ref_event_id"), time(d, "created_at")));
+        return repository.market("alerts", f).stream().map(row -> {
+            String[] parts = key(row).split("#", 4);
+            return new Alert(parts[1], parts[0], mode(parts[0]), value(row, "a", "type"), value(row, "a", "severity"),
+                    time(row, "a", "event_time"), time(row, "a", "window_start"), value(row, "a", "observed_value"),
+                    value(row, "a", "threshold"), value(row, "a", "baseline"), value(row, "a", "unit"),
+                    value(row, "a", "reason"), value(row, "a", "ref_event_id"), time(row, "a", "created_at"));
+        }).toList();
     }
+
     List<Sentiment> sentiment(MarketFilter f) {
-        List<Document> docs = repository.find("sentiment", "event_time", f);
-        Map<String, Document> sources = sources(docs);
-        try {
-            return docs.stream().map(d -> {
-                Document src = sources.getOrDefault(d.getString("source_event_id"), new Document());
-                return new Sentiment(d.getString("event_id"),
-            d.getString("source_event_id"), d.getString("source_topic"), d.getString("source"),
-            src.getString("title"), src.getString("url"), d.getList("symbols", String.class), d.getList("trade_symbols", String.class), d.getString("label"),
-            decimal(d, "score"), d.getString("model"), time(d, "event_time"), time(d, "processed_at"), time(d, "stored_at"));
-            }).toList();
-        } catch (RuntimeException e) { throw new IllegalStateException("Stored document does not match the market contract", e); }
-    }
-    /** One `_id $in` read per source collection for the page; unknown sources keep a null title and url. */
-    private Map<String, Document> sources(List<Document> sentiment) {
-        Map<String, List<String>> ids = new HashMap<>();
-        for (Document d : sentiment) {
-            String id = d.getString("source_event_id");
-            if (id == null) continue;
-            String collection = "crypto-social".equals(d.getString("source_topic")) ? "social_posts" : "news";
-            ids.computeIfAbsent(collection, k -> new ArrayList<>()).add(id);
+        var index = repository.news(f);
+        var ids = index.stream().map(row -> key(row).split("#", 3)[2]).toList();
+        // Table.get(List) preserves request order, including empty results for missing articles.
+        Result[] articles = repository.articles(ids);
+        var result = new ArrayList<Sentiment>();
+        for (int j = 0; j < articles.length; j++) {
+            Result row = articles[j];
+            Result ref = index.get(j);
+            Instant eventTime = time(row, "c", "event_time");
+            if (eventTime == null) eventTime = Instant.ofEpochMilli(number(key(ref).split("#", 3)[1]));
+            result.add(new Sentiment(value(row, "s", "event_id"), ids.get(j), value(row, "c", "topic"),
+                    value(row, "c", "source"), value(row, "c", "title"), value(row, "c", "url"),
+                    list(row, "s", "symbols"), list(row, "s", "trade_symbols"), value(ref, "n", "label"),
+                    value(ref, "n", "score"), value(row, "s", "model"), eventTime,
+                    time(row, "s", "processed_at"), time(row, "s", "stored_at")));
         }
-        Map<String, Document> byId = new HashMap<>();
-        ids.forEach((collection, list) -> {
-            List<Document> found = repository.titles(collection, list);
-            if (found != null) found.forEach(s -> byId.put(String.valueOf(s.get("_id")), s));
-        });
-        return byId;
+        return result;
     }
+
     List<Run> runs(int page, int limit) {
-        return repository.runs(page, limit).stream().map(d -> new Run(d.getString("_id"),
-            d.getList("symbols", String.class).stream().sorted().toList(), time(d, "start"), time(d, "end"),
-            ((Number) d.get("indicator_count")).longValue(), ((Number) d.get("alert_count")).longValue())).toList();
+        return repository.runs().stream().filter(row -> !"live".equals(key(row)))
+                .map(row -> new Run(key(row), list(row, "r", "symbols").stream().sorted().toList(),
+                        time(row, "r", "data_start"), time(row, "r", "data_end"),
+                        count(row, "r", "indicator_count"), count(row, "r", "alert_count"), value(row, "r", "status")))
+                .sorted(Comparator.comparing(Run::start, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Run::runId))
+                .skip((long) page * limit).limit(limit).toList();
     }
-    private <T> List<T> read(String collection, String timeField, MarketFilter f, Function<Document,T> mapper) {
-        List<Document> docs = repository.find(collection, timeField, f);
-        try { return docs.stream().map(mapper).toList(); }
-        catch (RuntimeException e) { throw new IllegalStateException("Stored document does not match the market contract", e); }
+
+    private static String mode(String run) { return "live".equals(run) ? "live" : "replay"; }
+
+    private static Instant time(Result row, String family, String column) {
+        String raw = value(row, family, column);
+        return raw == null ? null : Instant.parse(raw);
     }
-    private static Instant time(Document d, String field) {
-        Object value = d.get(field);
-        if (value == null) return null;
-        if (value instanceof Date date) return date.toInstant();
-        if (value instanceof Instant instant) return instant;
-        return Instant.parse(value.toString());
+
+    private static List<String> list(Result row, String family, String column) {
+        String raw = value(row, family, column);
+        return raw == null ? List.of() : List.of(raw.split(","));
     }
-    private static String decimal(Document d, String field) {
-        Object value = d.get(field);
-        if (value == null) return null;
-        BigDecimal decimal = value instanceof Decimal128 bson ? bson.bigDecimalValue() : new BigDecimal(value.toString());
-        return decimal.toPlainString();
+
+    private static long count(Result row, String family, String column) {
+        String raw = value(row, family, column);
+        if (raw == null && family.equals("r")) return 0;
+        return number(raw);
+    }
+
+    private static long number(String raw) {
+        try { return Long.parseLong(raw); }
+        catch (NumberFormatException e) { throw new IllegalStateException("Invalid HBase integer", e); }
     }
 }
 
