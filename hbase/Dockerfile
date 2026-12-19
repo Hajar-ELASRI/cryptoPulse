@@ -1,4 +1,4 @@
-# HBase on HDFS for the `hadoop` profile (docs/hadoop-hbase.md section 8, Hajar).
+# HBase on HDFS (docs/hbase-only.md, docs/hadoop-hbase.md).
 # Built on the Hadoop image so that the HBase containers also have `hdfs`, `mapred` and `yarn`
 # and the same generated Hadoop configuration (hadoop/hadoop.env): `hadoop-init` and
 # `batch/run_daily_volume.sh` run inside this image.

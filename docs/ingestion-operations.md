@@ -10,9 +10,9 @@ docker compose ps -a
 docker compose logs --tail 30 binance-collector rss-collector sentiment
 ```
 
-Les services ponctuels `kafka-storage-init`, `kafka-init` et `mongo-init` doivent terminer avec le code 0. Leur état `Exited (0)` est normal. Le premier corrige les droits du volume Kafka neuf pour l'utilisateur 1000 du broker; les deux suivants créent topics, collections et index de manière répétable.
+Les services ponctuels `kafka-storage-init`, `kafka-init`, `mongo-init`, `hadoop-storage-init` et `hadoop-init` doivent terminer avec le code 0. Leur état `Exited (0)` est normal. Les services `*-storage-init` corrigent les droits des volumes neufs; les autres créent les topics, les dossiers HDFS et les tables HBase de manière répétable. MongoDB démarre encore, le temps que les jobs Spark et l'API passent à HBase ([plan](hbase-only.md)).
 
-Les images par défaut sont Kafka `4.3.1`, MongoDB `8.0` et Spark `3.5.9-scala2.12-java17-python3-ubuntu`. `KAFKA_IMAGE` et `SPARK_IMAGE` permettent des substitutions explicites dans `.env`; les membres doivent utiliser les mêmes versions. Ne pas rétrograder un broker sur un volume initialisé avec une version plus récente.
+Les images par défaut sont Kafka `4.3.1`, Hadoop `3.4.3`, HBase `2.5.16`, ZooKeeper `3.9.7` et Spark `3.5.9-scala2.12-java17-python3-ubuntu`. `KAFKA_IMAGE` et `SPARK_IMAGE` permettent des substitutions explicites dans `.env`; les membres doivent utiliser les mêmes versions. Ne pas rétrograder un broker sur un volume initialisé avec une version plus récente.
 
 ## Vérification opérationnelle reproductible
 
@@ -22,7 +22,7 @@ docker compose --profile verify run --build --rm ingestion-check
 
 Cette commande retourne un rapport JSON et le code 0 si les contrôles réussissent, le code 1 sinon. Elle vérifie :
 
-- la connexion MongoDB, les sept collections attendues et l'index historique unique;
+- les dossiers HDFS et les 8 tables HBase avec leurs familles de colonnes;
 - l'enregistrement d'au moins un worker Spark;
 - l'existence des quatre topics Kafka avec trois partitions chacun;
 - trois événements récents disponibles par topic `crypto-trades`, `crypto-news` et `crypto-sentiment`, avec leurs types, identifiants, clés Kafka, timestamps et métadonnées.
@@ -163,52 +163,68 @@ Vérifications de récupération (une base de test distincte et jetable est cré
 docker compose --profile history run --rm -v "${PWD}/tests:/app/tests:ro" -e MONGO_TEST_URI=mongodb://mongo:27017 historical-loader python -m unittest discover -s tests -v
 ```
 
-## Hadoop et HBase (profil `hadoop`)
+## Hadoop et HBase
 
-Plan, schémas et responsabilités : [hadoop-hbase.md](hadoop-hbase.md). Ce profil ajoute la couche batch à côté du flux temps réel; il ne modifie ni Kafka, ni MongoDB, ni les jobs Spark existants.
+Tables, clés et tâches : [hbase-only.md](hbase-only.md). Dossiers HDFS et job MapReduce : [hadoop-hbase.md](hadoop-hbase.md).
 
 | Service | Image | Rôle | Accès depuis la machine |
 |---|---|---|---|
 | `hadoop-storage-init` | `apache/hadoop:3.4.3` | donne les volumes HDFS à l'utilisateur `hadoop` (uid 1000), puis s'arrête | — |
 | `namenode` | `apache/hadoop:3.4.3` | HDFS : métadonnées, WebHDFS | http://localhost:9870 |
 | `datanode` | `apache/hadoop:3.4.3` | HDFS : blocs (réplication 1) | — |
-| `resourcemanager` | `apache/hadoop:3.4.3` | YARN : planification des jobs MapReduce | http://localhost:8088 |
-| `nodemanager` | `apache/hadoop:3.4.3` | YARN : exécute les tâches (2 Go, 2 vcores; `python3` pour Hadoop Streaming) | — |
+| `resourcemanager` (profil `hadoop`) | `apache/hadoop:3.4.3` | YARN : planification des jobs MapReduce | http://localhost:8088 |
+| `nodemanager` (profil `hadoop`) | `apache/hadoop:3.4.3` | YARN : exécute les tâches (2 Go, 2 vcores; `python3` pour Hadoop Streaming) | — |
 | `zookeeper` | `zookeeper:3.9.7` | coordination HBase, `zookeeper:2181` | — |
 | `hbase-master` | `cryptopulse-hbase:2.5.16` (`hbase/Dockerfile`) | HBase master, données sous `hdfs://namenode:8020/hbase` | http://localhost:16010 |
 | `hbase-regionserver` | idem | régions des tables, annoncé sous le nom `hbase-regionserver` | — |
 | `hbase-thrift` | idem | serveur Thrift v1 (buffered, binary) pour Python, `hbase-thrift:9090` | — |
-| `hadoop-init` | idem | dossiers HDFS (section 4) et tables HBase (section 5), puis s'arrête | — |
+| `hadoop-init` | idem | dossiers HDFS et 8 tables HBase, puis s'arrête | — |
 
 La configuration Hadoop commune est dans `hadoop/hadoop.env` (une ligne `FICHIER.XML_clé=valeur` par propriété); celle de HBase dans `hbase/hbase-site.xml`. L'image HBase est construite sur l'image Hadoop : `hbase`, `hdfs` et `mapred` y sont disponibles avec la même configuration, ce qui sert à `hadoop-init` et au job MapReduce de Mossab.
 
 ### Démarrer et contrôler
 
+HDFS, ZooKeeper et HBase démarrent avec la pile habituelle. Seul YARN (`resourcemanager`, `nodemanager`), utile uniquement pour le job MapReduce, reste dans le profil `hadoop` :
+
 ```sh
-docker compose --profile hadoop up -d --build
-docker compose --profile hadoop ps -a
+docker compose up -d --build                     # tout sauf YARN
+docker compose --profile hadoop up -d            # ajoute YARN
+docker compose ps -a
 docker compose logs hadoop-init | grep -E "created|present|finished"
 ```
 
-`hadoop-storage-init` et `hadoop-init` doivent finir en `Exited (0)`; les autres services restent `Up`, `healthy` quand ils ont un contrôle. Le premier démarrage formate le NameNode (volume vide uniquement). Compter une à deux minutes avant que le master HBase soit actif. `up -d` sans nom de service démarre aussi la pile habituelle (Kafka, MongoDB, Spark, collecteurs); pour ne lancer que Hadoop/HBase :
+`hadoop-storage-init` et `hadoop-init` doivent finir en `Exited (0)`; les autres services passent `healthy`. `hbase-regionserver` ne l'est qu'une fois accepté par le master. `api` et les jobs Spark attendent la fin de `hadoop-init` et `hbase-thrift`. Le premier démarrage formate le NameNode (volume vide uniquement). Compter deux à quatre minutes avant que HBase soit prêt. Pour ne lancer que le stockage, sans Kafka, Spark ni collecteurs :
 
 ```sh
-docker compose --profile hadoop up -d --build hadoop-init nodemanager hbase-thrift
+docker compose up -d --build hadoop-init hbase-thrift
 ```
 
-`hadoop-init` est idempotent : relancé, il crée seulement ce qui manque (dossier, table ou famille de colonnes) et affiche `present` pour le reste. Il ne supprime jamais de données.
+`hadoop-init` est idempotent : relancé, il crée seulement ce qui manque (dossier, table ou famille de colonnes) et affiche `present` pour le reste. Il ne supprime jamais de données : une ancienne table `trades_history` reste en place jusqu'à sa suppression manuelle (section 9 du [plan](hbase-only.md)).
 
 ```sh
-docker compose --profile hadoop up hadoop-init
+docker compose up --build hadoop-init
 ```
 
-Contrôle reproductible (code 0 si tout répond) : dossiers HDFS de la section 4, `/hbase` présent dans HDFS, tables `trades_history` (`t`) et `candles` (`p`, `v`, `a`), lecture via Thrift :
+Les 8 tables sont définies dans `hbase/init/tables.rb`; leurs clés et colonnes dans la section 3 du [plan](hbase-only.md) :
+
+| Table | Familles | Particularité |
+|---|---|---|
+| `trades` | `t` | 3 régions (découpée à `BTCUSDT` et `ETHUSDT`) |
+| `indicators` | `i` | |
+| `candles` | `p`, `v`, `a` | 3 régions (mêmes coupures) |
+| `alerts` | `a` | |
+| `articles` | `c`, `s` | |
+| `news_by_symbol` | `n` | |
+| `runs` | `r` | |
+| `rejected` | `e` | lignes effacées après 30 jours (TTL) |
+
+Contrôle reproductible du stockage seul (code 0 si tout répond) : `hadoop` vérifie les dossiers HDFS et `/hbase`, `hbase` vérifie les 8 tables, leurs familles et une lecture de chacune via Thrift :
 
 ```sh
-docker compose --profile verify run --build --rm --no-deps ingestion-check python -m scripts.verify_ingestion --checks hadoop
+docker compose --profile verify run --build --rm --no-deps ingestion-check python -m scripts.verify_ingestion --checks hadoop,hbase
 ```
 
-Les autres contrôles restent disponibles avec `--checks mongo,spark,kafka_events,hadoop` (valeur par défaut : les trois premiers, comme avant).
+Par défaut, les quatre contrôles sont lancés : `hadoop,hbase,spark,kafka_events`.
 
 Contrôles manuels utiles pour la démo :
 
@@ -216,7 +232,7 @@ Contrôles manuels utiles pour la démo :
 docker compose exec namenode hdfs dfs -ls -R /cryptopulse
 docker compose exec namenode hdfs dfs -du -h /hbase
 docker compose exec hbase-master hbase shell
-#   list_regions 'trades_history'     -> 3 régions : avant BTCUSDT, BTCUSDT..., ETHUSDT...
+#   list_regions 'trades'             -> 3 régions : avant BTCUSDT, BTCUSDT..., ETHUSDT...
 ```
 
 Les dossiers `/cryptopulse/...` appartiennent à `hadoop`, le super-utilisateur HDFS (celui qui exécute le NameNode). Les jobs Spark, le chargeur et MapReduce agissent sous ce nom (`HADOOP_USER_NAME=hadoop`). `/tmp` est en `1777` pour les fichiers de staging YARN.
@@ -248,7 +264,7 @@ La suite (Parquet, `trades_history`, bougies) est décrite dans [spark-operation
 
 ### Job MapReduce sur YARN
 
-`batch/run_daily_volume.sh` (Mossab) se lance dans l'image HBase, qui a `mapred`, `hdfs` et `hbase` avec la configuration du cluster. Le job apparaît dans http://localhost:8088 :
+`batch/run_daily_volume.sh` (Mossab) se lance dans l'image HBase, qui a `mapred`, `hdfs` et `hbase` avec la configuration du cluster. Démarrer YARN avant : `docker compose --profile hadoop up -d nodemanager`. Le job apparaît dans http://localhost:8088 :
 
 ```sh
 docker compose --profile hadoop run --rm --no-deps -v ./batch:/batch:ro hadoop-init bash /batch/run_daily_volume.sh 202607311200
@@ -266,7 +282,7 @@ Réinitialiser uniquement Hadoop/HBase (efface HDFS, donc aussi les tables HBase
 ```sh
 docker compose --profile hadoop rm -sf hadoop-storage-init namenode datanode resourcemanager nodemanager zookeeper hbase-master hbase-regionserver hbase-thrift hadoop-init
 docker volume rm cryptopulse_hdfs-namenode cryptopulse_hdfs-datanode cryptopulse_zookeeper-data cryptopulse_zookeeper-datalog
-docker compose --profile hadoop up -d hadoop-init nodemanager hbase-thrift
+docker compose up -d hadoop-init hbase-thrift    # ajouter --profile hadoop et nodemanager pour YARN
 ```
 
 Effacer HDFS sans ZooKeeper (ou l'inverse) laisse HBase avec des métadonnées qui ne correspondent plus aux fichiers : supprimer les quatre volumes ensemble. Ne pas utiliser `docker compose down -v`, qui effacerait aussi MongoDB et Kafka.
@@ -274,6 +290,6 @@ Effacer HDFS sans ZooKeeper (ou l'inverse) laisse HBase avec des métadonnées q
 ### Limites connues
 
 - `apache/hadoop` n'est publié que pour `linux/amd64`. Compose le demande explicitement (`platform: linux/amd64`); sur un Mac Apple silicon, Docker Desktop l'exécute en émulation (Rosetta) : ça fonctionne, plus lentement. Activer « Use Rosetta for x86_64/amd64 emulation » dans les réglages de Docker Desktop.
-- Mémoire : environ 3 Go pour le profil au repos (HBase 512 Mo + 768 Mo + 256 Mo de tas, YARN jusqu'à 2 Go pendant un job). Avec la pile complète, prévoir au moins 8 Go pour Docker; arrêter les collecteurs pendant les gros chargements si besoin.
+- Mémoire : environ 2,5 Go au repos avec YARN, 1,6 Go sans (YARN utilise jusqu'à 2 Go de plus pendant un job). Avec la pile complète, prévoir au moins 8 Go pour Docker; arrêter les collecteurs pendant les gros chargements si besoin.
 - Un seul DataNode, réplication 1, pas de haute disponibilité : c'est un prototype de démonstration, pas un cluster.
-- Diagnostic : `docker compose logs --tail 50 namenode datanode hbase-master hbase-regionserver`. Si `hadoop-init` attend HBase indéfiniment, vérifier que `hbase-regionserver` est `Up` et visible dans http://localhost:16010.
+- Diagnostic : `docker compose logs --tail 50 namenode datanode hbase-master hbase-regionserver`. Si `hadoop-init` attend HBase indéfiniment, vérifier que `hbase-regionserver` est `healthy` et visible dans http://localhost:16010.
