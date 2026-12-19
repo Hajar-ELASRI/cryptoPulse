@@ -344,7 +344,7 @@ services:
     volumes:
       - ./data/history:/data/history
     depends_on:
-      mongo-init:
+      hadoop-init:
         condition: service_completed_successfully
     command: ["python", "-m", "scripts.historical_loader"]
 

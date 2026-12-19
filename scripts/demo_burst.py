@@ -22,8 +22,11 @@ from collectors.common import producer, publish, utc_now
 LOG = logging.getLogger("demo_burst")
 API_URL = os.getenv("DEMO_API_URL", "http://api:8081")
 LARGE_TRADE_QUOTE = Decimal(os.getenv("ALERT_LARGE_TRADE_QUOTE", "100000"))
-# Ids far above Binance trade ids, so a synthetic trade never replaces a real one.
-ID_BASE = 9_000_000_000_000_000
+# HBase row keys hold 12 digits of trade id (docs/hbase-only.md section 5). Synthetic ids use
+# 900,000,000,000 to 999,999,999,999: far above Binance ids (about 7 billion for BTCUSDT in 2026),
+# so a synthetic trade never replaces a real one.
+ID_BASE = 900_000_000_000
+ID_RANGE = 100_000_000_000
 
 
 def latest_windows(symbol: str, limit: int) -> list[dict]:
@@ -31,8 +34,13 @@ def latest_windows(symbol: str, limit: int) -> list[dict]:
         return json.load(response)
 
 
+def synthetic_id(seq: int, now_ms: int) -> int:
+    """Milliseconds since 1970 plus `seq`, wrapped into the range (it repeats after 3 years)."""
+    return ID_BASE + (now_ms + seq) % ID_RANGE
+
+
 def trade(symbol: str, seq: int, price: Decimal, quote: Decimal) -> dict:
-    trade_id = ID_BASE + time.time_ns() // 1_000 % 10**12 + seq
+    trade_id = synthetic_id(seq, time.time_ns() // 1_000_000)
     quantity = (quote / price).quantize(Decimal("0.00001"))
     return {
         "event_id": f"demo-burst:{symbol}:{trade_id}",

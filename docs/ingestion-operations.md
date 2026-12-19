@@ -35,40 +35,28 @@ docker compose --profile verify run --rm ingestion-check python -m scripts.verif
 
 Il s'agit d'une vérification d'échantillons d'ingestion et de l'infrastructure. Elle ne valide pas les futurs calculs Spark, les routes API ou le dashboard. Le topic Reddit est contrôlé même si aucun message social n'est disponible; le flux social n'est pas obligatoire pour réussir ce contrôle.
 
-## Historique : commencer par un échantillon
+## Historique : commencer par un petit mois
 
-Pour une vérification peu volumineuse et reproductible, utiliser le mois de janvier 2025 sur `BNBBTC` et limiter le nombre de lignes traitées par archive :
-
-```sh
-docker compose --profile history run --build --rm -e HISTORY_SYMBOLS=BNBBTC -e HISTORY_PERIODS=2025-01 -e HISTORY_MAX_ROWS=1000 historical-loader
-```
-
-`HISTORY_PERIODS` contient des mois terminés au format `YYYY-MM`, séparés par des virgules; il remplace `HISTORY_MONTHS`. `HISTORY_MAX_ROWS=1000` importe au plus les 1 000 premières lignes valides de chaque archive. Le ZIP complet est néanmoins téléchargé et mis en cache sous `data/history`.
-
-Relancer exactement la même commande permet de vérifier l'idempotence : si les 1 000 lignes sont déjà présentes, le log indique `0 new trades`. L'import utilise des insertions par lots, tolère les doublons de l'index unique `(symbol, trade_id)` et conserve les documents existants. Les lots validés sont suivis dans `history_imports`.
-
-Pour importer le mois entier du symbole choisi :
+Pour une vérification peu volumineuse et reproductible, utiliser janvier 2025 sur `BNBBTC` (16 Mo compressés) :
 
 ```sh
-docker compose --profile history run --rm -e HISTORY_SYMBOLS=BNBBTC -e HISTORY_PERIODS=2025-01 -e HISTORY_MAX_ROWS=0 historical-loader
+docker compose --profile history run --build --rm -e HISTORY_SYMBOLS=BNBBTC -e HISTORY_PERIODS=2025-01 historical-loader
 ```
 
-Pour les trois derniers mois terminés de BTC/ETH, laisser `HISTORY_PERIODS` vide, remettre `HISTORY_MAX_ROWS=0` et configurer `HISTORY_SYMBOLS` / `HISTORY_MONTHS` dans `.env`. Les archives BTC/ETH sont beaucoup plus volumineuses que l'échantillon d'intégration : augmenter progressivement le volume retenu par l'équipe.
+`HISTORY_PERIODS` contient des mois terminés au format `YYYY-MM`, séparés par des virgules; il remplace `HISTORY_MONTHS`. Le ZIP est mis en cache sous `data/history`, puis copié dans HDFS. Relancer la même commande permet de vérifier l'idempotence : le log indique `HDFS archive present, csv present` et rien n'est écrit. Le job MapReduce lit tous les symboles présents dans `history/csv` : supprimer ce mois d'essai s'il ne doit pas apparaître dans les bougies.
 
-```sh
-docker compose exec mongo mongosh --quiet crypto_pulse --eval 'db.trades_history.countDocuments({symbol:"BNBBTC"})'
-```
+Pour les trois derniers mois terminés de BTC/ETH, laisser `HISTORY_PERIODS` vide et configurer `HISTORY_SYMBOLS` / `HISTORY_MONTHS` dans `.env`. Ces archives sont beaucoup plus volumineuses (environ 600 Mo par mois et par symbole, stockés deux fois dans HDFS : ZIP et CSV gzip).
 
-Les prix et quantités historiques restent des chaînes décimales. `event_time` est une date BSON UTC, y compris pour les archives Binance récentes dont l'horodatage source est en microsecondes. Les valeurs non finies, nulles, négatives et les booléens CSV mal formés sont rejetés.
+Le chargeur ne lit pas les lignes : les valeurs non finies, nulles, négatives et les booléens mal formés sont rejetés par le job Spark `history_load`.
 
 ## Adresses pour chaque membre
 
-- Ali / Spark dans Docker : Kafka `kafka:19092`, Mongo `mongodb://mongo:27017`, base `crypto_pulse`, master `spark://spark-master:7077`. Choisir des checkpoints persistants pour ses jobs; le volume existant du master ne configure pas automatiquement les checkpoints d'un futur driver.
-- Mossab / Spring Boot sur la machine : Mongo `mongodb://localhost:27017/crypto_pulse`. Dans le réseau Compose : `mongodb://mongo:27017/crypto_pulse`.
-- Mohammed : l'application consommera l'API de Mossab; elle n'accède pas directement à Kafka/Mongo. L'UI Spark de diagnostic est accessible sur `http://localhost:8080`.
+- Ali / Spark dans Docker : Kafka `kafka:19092`, HDFS `hdfs://namenode:8020/cryptopulse`, HBase par Thrift `hbase-thrift:9090`, master `spark://spark-master:7077`. Choisir des checkpoints persistants pour ses jobs; le volume existant du master ne configure pas automatiquement les checkpoints d'un futur driver.
+- Mossab / Spring Boot : HBase par ZooKeeper `zookeeper:2181` (znode `/hbase`), dans le réseau Compose. Le client HBase contacte ensuite `hbase-regionserver` par son nom : lancer l'API dans Compose, pas directement sur la machine.
+- Mohammed : l'application consommera l'API de Mossab; elle n'accède pas directement à Kafka ni à HBase. L'UI Spark de diagnostic est accessible sur `http://localhost:8080`.
 - Les membres qui exécutent un consommateur Kafka sur la machine utilisent `localhost:9092`; les conteneurs du réseau Compose utilisent `kafka:19092`.
 
-Le contrat Kafka existant n'a pas changé. Les prix/quantités live sont des chaînes décimales; les clés sont les `event_id`. Les RSS peuvent republier après redémarrage avec le même identifiant stable. Ali doit donc conserver la déduplication prévue et les écritures Mongo idempotentes. Le sentiment est livré au moins une fois : son offset source est validé après livraison, et un arrêt entre ces deux opérations peut produire le même identifiant une seconde fois.
+Le contrat Kafka existant n'a pas changé. Les prix/quantités live sont des chaînes décimales; les clés sont les `event_id`. Les RSS peuvent republier après redémarrage avec le même identifiant stable. Ali doit donc conserver la déduplication prévue et les écritures idempotentes (même entrée, même clé de ligne). Le sentiment est livré au moins une fois : son offset source est validé après livraison, et un arrêt entre ces deux opérations peut produire le même identifiant une seconde fois.
 
 Les symboles de transactions sont des paires (`BTCUSDT`), ceux du sentiment des actifs (`BTC`, `ETH`). Ali doit définir et documenter l'association avant d'agréger les deux flux. VADER traite du texte anglais et reconnaît maintenant aussi les symboles ponctués et cashtags comme `$BTC`; ce n'est pas une analyse causale du marché.
 
@@ -100,17 +88,17 @@ Ces commandes conservent les volumes et le cache historique. Les paramètres et 
 
 ## Import long avec reprise
 
-Le téléchargeur garde un fichier `*.zip.part` et reprend avec HTTP Range après une coupure. Si le serveur renvoie le fichier entier, le fichier partiel est remplacé plutôt que concaténé. Le ZIP est contrôlé avant import. Les tentatives réseau sont limitées à huit par appel.
+Le téléchargeur garde un fichier `*.zip.part` et reprend avec HTTP Range après une coupure. Si le serveur renvoie le fichier entier, le fichier partiel est remplacé plutôt que concaténé. Le ZIP est contrôlé avant la copie. Les tentatives réseau sont limitées à huit par appel.
 
-Dans Mongo, chaque lot validé est suivi dans `history_imports`. Pour reprendre, l'empreinte SHA-256 du fichier et le nombre de transactions déjà stockées dans la plage d'identifiants doivent correspondre au checkpoint. Un import terminé et cohérent est ignoré. Un checkpoint incohérent provoque une relecture avec conservation des lignes existantes. Les archives ne sont pas décompressées en entier sur disque.
+La copie vers HDFS reprend fichier par fichier : un fichier déjà complet est sauté, un fichier interrompu est réécrit en entier. Les archives ne sont pas décompressées sur disque.
 
-`HISTORY_MIN_FREE_GB=10` garde une réserve sur le disque partagé avec `data/history`. Si cette réserve est atteinte, le processus échoue en conservant les données et son point de reprise. Une panne après une insertion mais avant son checkpoint peut faire rejouer un lot, sans créer de doublons. Exécuter un seul importeur à la fois sur ces archives.
+`HISTORY_MIN_FREE_GB=10` garde une réserve sur le disque partagé avec `data/history`. Si cette réserve est atteinte, le processus échoue en conservant le téléchargement partiel. Les volumes HDFS sont en général sur le même disque : prévoir trois fois la taille des archives. Exécuter un seul chargeur à la fois.
 
 Pour lancer BTC/ETH sur juillet à septembre 2026 dans un conteneur nommé, depuis un terminal à la racine :
 
 ```sh
 docker compose --profile history build historical-loader
-docker compose --profile history run -d --name cryptopulse-history-btc-eth -e HISTORY_SYMBOLS=BTCUSDT,ETHUSDT -e HISTORY_PERIODS=2026-07,2026-08,2026-09 -e HISTORY_MAX_ROWS=0 historical-loader
+docker compose --profile history run -d --name cryptopulse-history-btc-eth -e HISTORY_SYMBOLS=BTCUSDT,ETHUSDT -e HISTORY_PERIODS=2026-07,2026-08,2026-09 historical-loader
 docker update --restart=on-failure:3 cryptopulse-history-btc-eth
 docker logs --tail 20 cryptopulse-history-btc-eth
 ```
@@ -122,31 +110,25 @@ docker inspect cryptopulse-history-btc-eth --format '{{.State.Status}} exit={{.S
 docker start cryptopulse-history-btc-eth
 ```
 
-L'option `docker update` est explicite car `compose run` n'a pas conservé la politique de redémarrage lors du lancement contrôlé. La politique retente jusqu'à trois sorties en erreur; elle ne remplace pas un démarrage manuel après arrêt du moteur Docker. Le téléchargement et l'import restent longs : un conteneur démarré ne prouve pas que les six archives sont terminées.
+L'option `docker update` est explicite car `compose run` n'a pas conservé la politique de redémarrage lors du lancement contrôlé. La politique retente jusqu'à trois sorties en erreur; elle ne remplace pas un démarrage manuel après arrêt du moteur Docker. Le téléchargement et la copie restent longs : un conteneur démarré ne prouve pas que les six archives sont terminées.
 
-Contrôler les points de reprise :
-
-```sh
-docker compose exec mongo mongosh --quiet crypto_pulse --eval 'db.history_imports.find({}, {_id:1,symbol:1,rows_processed:1,status:1,updated_at:1}).toArray()'
-```
-
-Les six documents doivent avoir `status: "complete"` pour confirmer la fin de la série. Aucun document n'est créé avant le premier lot Mongo validé : consulter aussi les logs pendant le téléchargement. Le statut `running` indique le dernier lot validé, pas la santé actuelle du processus.
-
-Un rapport récapitulatif en JSON est également disponible. `--verify` recompte les plages stockées et `--require-complete` retourne le code 1 tant que la série n'est pas finie :
-
-Pour le conteneur nommé encore actif :
+Un rapport JSON indique ce qui est dans HDFS pour chaque mois prévu :
 
 ```sh
-docker exec cryptopulse-history-btc-eth python -m scripts.history_status --verify
+docker compose --profile history run --rm --no-deps -e HISTORY_PERIODS=2026-07,2026-08,2026-09 historical-loader python -m scripts.history_status --require-complete
 ```
 
-Pour un contrôle indépendant, même après la fin du conteneur :
+| `status` | Sens |
+|---|---|
+| `complete` | l'archive et son CSV sont dans HDFS |
+| `partial_copy` | un seul des deux y est : relancer le chargeur |
+| `downloaded` | le ZIP est seulement dans `data/history` |
+| `partial_download` | téléchargement interrompu (`.part`) |
+| `pending` | rien encore |
 
-```sh
-docker compose --profile history run --rm --no-deps -e HISTORY_PERIODS=2026-07,2026-08,2026-09 historical-loader python -m scripts.history_status --verify --require-complete
-```
+`--require-complete` retourne le code 1 tant qu'un mois manque. Le rapport ne dit pas si Spark a déjà chargé le mois dans HBase.
 
-Si Docker est indisponible, les archives peuvent être préparées depuis Windows avec Python et `requests` déjà installé, sans MongoDB. Arrêter le téléchargement indépendant avant de laisser un importeur télécharger les mêmes fichiers en parallèle :
+Si Docker est indisponible, les archives peuvent être préparées depuis Windows avec Python et `requests` déjà installé. Arrêter le téléchargement indépendant avant de laisser le chargeur télécharger les mêmes fichiers en parallèle :
 
 ```powershell
 $env:HISTORY_DIR = 'data/history'
@@ -155,12 +137,12 @@ $env:HISTORY_PERIODS = '2026-07,2026-08,2026-09'
 python -m scripts.history_download
 ```
 
-L'inventaire `data/history/download-inventory.json` est mis à jour après chaque ZIP validé. Les fichiers partiels sont conservés en cas de coupure; le même outil peut être relancé. La préparation des ZIP n'est pas un import dans MongoDB.
+L'inventaire `data/history/download-inventory.json` est mis à jour après chaque ZIP validé. Les fichiers partiels sont conservés en cas de coupure; le même outil peut être relancé. La préparation des ZIP ne les copie pas dans HDFS : lancer ensuite le chargeur.
 
-Vérifications de récupération (une base de test distincte et jetable est créée puis supprimée par chaque test) :
+Tests du chargeur, sans cluster (`python -m pip install requests` suffit sur la machine) :
 
-```powershell
-docker compose --profile history run --rm -v "${PWD}/tests:/app/tests:ro" -e MONGO_TEST_URI=mongodb://mongo:27017 historical-loader python -m unittest discover -s tests -v
+```sh
+python -m unittest tests.test_history_import tests.test_history_download tests.test_hdfs -v
 ```
 
 ## Hadoop et HBase
@@ -244,23 +226,16 @@ Les dossiers `/cryptopulse/...` appartiennent à `hadoop`, le super-utilisateur 
 - `history/archives/SYM-trades-YYYY-MM.zip`, l'archive telle que téléchargée;
 - `history/csv/symbol=SYM/SYM-trades-YYYY-MM.csv.gz`, son CSV compressé en gzip à la volée (entrée de Spark `history_load` et du job MapReduce).
 
-Chaque fichier est d'abord écrit sous un nom caché (`.NOM.copying`), sa taille est vérifiée, puis il est renommé : un fichier visible sous son nom final est complet. Une relance saute ce qui est déjà présent (`HDFS archive present, csv present`); une archive HDFS de taille différente est remplacée. `HISTORY_MAX_ROWS` ne limite que l'import MongoDB : HDFS reçoit toujours le mois entier.
+Chaque fichier est d'abord écrit sous un nom caché (`.NOM.copying`), sa taille est vérifiée, puis il est renommé : un fichier visible sous son nom final est complet. Une relance saute ce qui est déjà présent (`HDFS archive present, csv present`); une archive HDFS de taille différente est remplacée.
 
-Deux interrupteurs dans `.env` (section 7 du plan) :
-
-| Variable | Défaut `.env.example` | Effet |
-|---|---|---|
-| `HISTORY_HDFS_WRITES` | `true` | copie vers HDFS; exige le profil `hadoop` démarré et `hadoop-init` terminé, sinon le chargeur s'arrête avec un message explicite |
-| `HISTORY_MONGO_WRITES` | `true` | import dans `trades_history` comme avant; passer à `false` à l'étape 4, quand `replay --source hbase` donne les mêmes résultats que `mongo` |
-
-Un `.env` créé avant ce changement n'a pas ces lignes : le chargeur garde alors l'ancien comportement (MongoDB seul). Exemple, un mois de BTCUSDT vers HDFS seulement (le `--no-deps` évite de démarrer MongoDB) :
+Exemple, un mois de BTCUSDT (HDFS démarré et `hadoop-init` terminé, sinon le chargeur s'arrête avec un message explicite) :
 
 ```sh
-docker compose --profile history run --build --rm --no-deps -e HISTORY_SYMBOLS=BTCUSDT -e HISTORY_PERIODS=2026-07 -e HISTORY_MONGO_WRITES=false historical-loader
+docker compose --profile history run --build --rm --no-deps -e HISTORY_SYMBOLS=BTCUSDT -e HISTORY_PERIODS=2026-07 historical-loader
 docker compose exec namenode hdfs dfs -ls -R /cryptopulse/history
 ```
 
-La suite (Parquet, `trades_history`, bougies) est décrite dans [spark-operations.md](spark-operations.md#history-in-hdfs-and-hbase).
+La suite (Parquet, trades et bougies dans HBase) est décrite dans [spark-operations.md](spark-operations.md#history-in-hdfs-and-hbase).
 
 ### Job MapReduce sur YARN
 

@@ -23,10 +23,11 @@ Les trois chantiers hors ingestion ont été distribués au hasard entre Ali, Mo
 
 - Dépôt distant : [Hajar-ELASRI/cryptoPulse](https://github.com/Hajar-ELASRI/cryptoPulse).
 - Branche de travail de la base existante : `codex/person-a-ingestion`.
-- La base comprend Docker Compose avec Kafka, MongoDB et Spark, les collecteurs Binance/RSS/Reddit, l'import historique Binance, un service de sentiment VADER, des tests unitaires et la documentation initiale.
+- La base comprend Docker Compose avec Kafka, HDFS, HBase et Spark, les collecteurs Binance/RSS/Reddit, l'import historique Binance, un service de sentiment VADER, des tests unitaires et la documentation initiale.
 - Le contrat initial est [`contracts.md`](contracts.md); le plan de travail antérieur est [`plan-travail.md`](plan-travail.md).
-- Validation du 22 octobre 2026 : les sept tests d'ingestion passent; Kafka, MongoDB, le master/worker Spark et les flux réels Binance/RSS/sentiment ont été vérifiés. Voir le [rapport d'ingestion](validation-ingestion.md) pour le périmètre exact et les résultats historiques. Les jobs métier Spark, l'API et le dashboard restent à construire; le projet applicatif complet n'est pas encore validé.
+- Validation du 22 octobre 2026 : les sept tests d'ingestion passent; Kafka, la base de données, le master/worker Spark et les flux réels Binance/RSS/sentiment ont été vérifiés. Voir le [rapport d'ingestion](validation-ingestion.md) pour le périmètre exact et les résultats historiques. Les jobs métier Spark, l'API et le dashboard restent à construire; le projet applicatif complet n'est pas encore validé.
 - À l'inspection de départ de ce document, aucune branche ni contribution des autres membres n'était présente sur le dépôt distant. Vérifier l'état GitHub avant de commencer.
+- Migration en cours (décembre 2026) : HBase devient la seule base de données. Tables, clés et tâches dans [`hbase-only.md`](hbase-only.md).
 - Suite au 23 octobre 2026 : l'import BTCUSDT/ETHUSDT de juillet à septembre 2026 est lancé avec reprise et suivi par archive. Le [rapport](validation-ingestion.md) distingue les téléchargements, les lignes déjà stockées et l'import complet encore en cours.
 
 ## 4. Architecture visée
@@ -35,17 +36,17 @@ Les trois chantiers hors ingestion ont été distribués au hasard entre Ali, Mo
 Binance WebSocket ─┐
 RSS actualités ─────┼─> collecteurs Python ─> Kafka ─> Spark Structured Streaming
 Reddit (optionnel) ┘                                  │
-Historique Binance ─> MongoDB trades_history ─────────┤
+Historique Binance ─> HDFS history/ ─────────────────┤
 Service sentiment ───────────────> Kafka              │
                                                       v
-                                              MongoDB (Silver/Gold)
+                                              HBase (Silver/Gold)
                                                       │
                                               API Spring Boot
                                                       │
                                               React dashboard
 ```
 
-Kafka est le bus d'événements. MongoDB conserve les données historiques et les résultats consultables. Spark réalise les transformations Big Data. Spring Boot expose les lectures au client. React affiche l'état du marché, les alertes, le sentiment, l'analytique et le replay.
+Kafka est le bus d'événements. HDFS conserve tout ce qui est arrivé, tel quel. HBase est la base que l'application interroge. Spark réalise les transformations Big Data. Spring Boot expose les lectures au client. React affiche l'état du marché, les alertes, le sentiment, l'analytique et le replay.
 
 ## 5. Données entrantes
 
@@ -63,7 +64,7 @@ Le collecteur Reddit lit des communautés crypto et publie dans `crypto-social`.
 
 ### Historique et sentiment
 
-Le chargeur Binance remplit `trades_history` dans MongoDB et déduplique par symbole et identifiant de trade. Le service VADER publie des scores dans `crypto-sentiment`. VADER est un point de départ en anglais; ses résultats sur l'argot crypto doivent être évalués et ses limites rapportées.
+Le chargeur Binance copie les archives mensuelles dans HDFS. Spark les charge dans la table `trades` : la clé de ligne contient le symbole, l'heure et l'identifiant, donc un trade chargé deux fois reste une seule ligne. Le service VADER publie des scores dans `crypto-sentiment`. VADER est un point de départ en anglais; ses résultats sur l'argot crypto doivent être évalués et ses limites rapportées.
 
 ## 6. Valeur ajoutée : transformations à réaliser
 
@@ -80,7 +81,7 @@ Lire les messages Kafka et garder la possibilité de retrouver la source et l'id
 3. Dédupliquer par `event_id` avec watermark pour le streaming; traiter les retards selon une durée décidée par l'équipe.
 4. Valider les règles de base : champs obligatoires, prix/quantité positifs, symbole connu, dates plausibles.
 5. Calculer `quote_volume = price × quantity` (montant exprimé dans la devise de cotation, par exemple USDT).
-6. Écrire les événements nettoyés dans `trades` et les documents éditoriaux propres dans `news` / `social_posts`.
+6. Écrire les événements nettoyés dans `trades` et les articles et posts propres dans `articles`.
 
 ### Gold — agrégats, détection et contexte
 
@@ -100,22 +101,24 @@ Associer les sentiments/articles aux symboles quand c'est possible, calculer des
 
 ### Replay
 
-Permettre de retraiter une période depuis `trades_history` en réutilisant la logique des fenêtres/alertes. Éviter de mélanger les résultats du replay aux données live : définir un identifiant de session ou une stratégie de nettoyage, et rendre l'opération reproductible.
+Permettre de retraiter une période depuis `trades` en réutilisant la logique des fenêtres/alertes. Éviter de mélanger les résultats du replay aux données live : définir un identifiant de session ou une stratégie de nettoyage, et rendre l'opération reproductible.
 
-## 7. Collections MongoDB attendues
+## 7. Tables HBase
 
-- `trades_history` : source historique importée, index unique `(symbol, trade_id)` et accès par `(symbol, event_time)`.
-- `trades` : transactions validées et enrichies avec `quote_volume`.
-- `news`, `social_posts`, `sentiment` : événements éditoriaux nettoyés et enrichis.
-- `indicators` : agrégats par symbole/fenêtre.
+- `trades` : transactions validées, en direct et historiques, avec `quote_volume`.
+- `indicators` : agrégats par symbole et par minute, en direct ou pour un replay.
+- `candles` : bougies d'une heure et d'un jour.
 - `alerts` : anomalies avec mesures et seuils explicables.
+- `articles`, `news_by_symbol` : actualités et posts avec leur sentiment, et leur index par symbole.
+- `runs` : replays exécutés et leur état.
+- `rejected` : messages refusés et motif, gardés 30 jours.
 
-Le schéma des sorties doit être confirmé par toute l'équipe et ajouté à [`contracts.md`](contracts.md) avant l'intégration API. Prévoir clés d'idempotence/upsert et index utiles aux filtres temporels.
+Les clés, les colonnes et les liens entre tables sont dans [`hbase-only.md`](hbase-only.md), sections 3 et 4. Une clé ne change qu'après accord de l'équipe et mise à jour de ce document.
 
 ## 8. Contrats et interfaces
 
 - Kafka : noms de topics et JSON dans [`contracts.md`](contracts.md). Garder `event_id` stable, les heures en UTC ISO-8601 et les nombres décimaux précis.
-- MongoDB : Ali et Hajar valident ensemble les champs des collections Silver/Gold; Mossab et Mohammed consomment ces champs sans les réinterpréter.
+- HBase : Ali et Hajar valident ensemble les clés et les colonnes des tables; Mossab et Mohammed consomment ces champs sans les réinterpréter.
 - REST : Mossab documente les routes et exemples JSON dans `docs/contracts.md` ou un fichier API dédié. Les routes prévues sont `/api/live`, `/api/alerts`, `/api/sentiment`, `/api/replay` et `/api/analytics`.
 - Les évolutions d'un champ/type doivent être annoncées et mises à jour dans le contrat avant que les consommateurs changent leur code.
 
@@ -125,7 +128,7 @@ Le schéma des sorties doit être confirmé par toute l'équipe et ajouté à [`
 2. Faire un kickoff court : confirmer les contrats, seuils de démonstration, disponibilité Docker et accès Reddit; attribuer un responsable d'intégration.
 3. Créer/mettre à jour les branches de l'équipe selon le dépôt réel. Travailler sur branches `feature/<sujet>`, ouvrir des PR vers la branche d'intégration convenue et demander une revue croisée. Ne pas supposer que `main`/`develop` existent sans vérifier.
 4. Développer en parallèle sur des exemples conformes au contrat; le frontend peut démarrer sur des réponses mockées documentées.
-5. Intégrer dans l'ordre : ingestion Kafka → Spark vers Mongo → API → interface; remplacer les mocks et vérifier un même événement de bout en bout.
+5. Intégrer dans l'ordre : ingestion Kafka → Spark vers HBase → API → interface; remplacer les mocks et vérifier un même événement de bout en bout.
 6. Réaliser une démo reproductible avec un scénario normal et un scénario synthétique déclenchant une alerte; garder une solution de secours locale si une source externe est indisponible.
 7. Dans les PR, décrire fichiers touchés, commandes de lancement, captures/résultats utiles et problèmes connus. Ne committer aucun secret ni donnée personnelle.
 
@@ -133,18 +136,18 @@ Le schéma des sorties doit être confirmé par toute l'équipe et ajouté à [`
 
 ### Jalon 1 — contrats et démarrage
 
-- Équipe d'accord sur champs, types, fuseaux horaires, noms de collections et format d'alertes.
+- Équipe d'accord sur champs, types, fuseaux horaires, noms de tables et format d'alertes.
 - Compose se lance sur au moins une machine de l'équipe; services et commandes sont documentés.
 
 ### Jalon 2 — pipeline de transformation
 
-- Un événement d'exemple valide produit un document Silver avec timestamp et types normalisés, déduplication et `quote_volume`.
+- Un événement d'exemple valide produit une ligne Silver avec timestamp et types normalisés, déduplication et `quote_volume`.
 - Les entrées invalides/duplicatas ont un comportement documenté.
 - Une série de trades produit des indicateurs minute vérifiables à la main.
 
 ### Jalon 3 — application intégrée
 
-- L'API retourne les collections Gold avec filtres cohérents; le dashboard les montre.
+- L'API retourne les données Gold avec filtres cohérents; le dashboard les montre.
 - Les alertes exposent la raison, la valeur et le seuil.
 - Le sentiment et le replay affichent leurs limites et leur période.
 
