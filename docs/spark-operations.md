@@ -1,6 +1,6 @@
 # CryptoPulse — Spark pipeline (Ali)
 
-Every Spark job writes HBase; MongoDB is no longer used. Tables, row keys and the reasons behind them are in [hbase-only.md](hbase-only.md); the columns as written are in [`contracts.md`](contracts.md#spark-output-contracts-v2-hbase-ali).
+Every Spark job writes HBase. Tables, row keys and the reasons behind them are in [hbase-only.md](hbase-only.md); the columns as written are in [`contracts.md`](contracts.md#spark-output-contracts-v2-hbase-ali).
 
 The jobs need HBase (Thrift on `hbase-thrift:9090`) with the 8 tables of `hbase/init/tables.rb`. Settings: `HBASE_THRIFT_HOST` (`hbase-thrift`), `HBASE_THRIFT_PORT` (9090), `HBASE_BATCH_SIZE` (1000), `HDFS_ROOT` (default `hdfs://namenode:8020/cryptopulse`).
 
