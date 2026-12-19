@@ -1,4 +1,6 @@
-"""Editorial job: `crypto-news`, `crypto-social`, `crypto-sentiment` -> `news`, `social_posts`, `sentiment`.
+"""Editorial job: `crypto-news`, `crypto-social`, `crypto-sentiment` -> HBase `articles`, then `news_by_symbol`.
+
+Rejected messages go to `rejected`.
 
 Run `--once` to drain what is currently in Kafka and stop.
 """
@@ -9,8 +11,8 @@ import time
 
 from pyspark.sql import SparkSession
 
-from cryptopulse_spark import editorial, mongo_sink, silver
-from cryptopulse_spark.config import Settings
+from cryptopulse_spark import editorial, hbase_sink, silver
+from cryptopulse_spark.config import Settings, use_utc
 
 LOG = logging.getLogger("editorial_stream")
 
@@ -21,10 +23,10 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
+    use_utc()
     settings = Settings.from_env()
     spark = (SparkSession.builder.appName("cryptopulse-editorial")
              .config("spark.sql.session.timeZone", "UTC").getOrCreate())
-    database = mongo_sink.connect(settings.mongo_uri, settings.mongo_database)
 
     raw = (
         spark.readStream.format("kafka")
@@ -40,7 +42,7 @@ def main() -> None:
 
     def write_batch(batch, batch_id: int) -> None:
         started = time.monotonic()
-        counts = mongo_sink.write_editorial_batch(database, batch)
+        counts = hbase_sink.write_editorial_batch(settings, batch)
         LOG.info("batch %s: %s, %.1fs", batch_id, counts, time.monotonic() - started)
 
     writer = (

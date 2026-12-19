@@ -93,13 +93,17 @@ class HistoryTests(unittest.TestCase):
         settings = SimpleNamespace(hbase_batch_size=100, hbase_rows_per_partition=100)
         self.assertEqual(load_hbase(settings, stored, connect_to=lambda _: connection), 2)
         load_hbase(settings, stored, connect_to=lambda _: connection)
-        table = connection.table(hbase.TRADES_TABLE)
-        self.assertEqual(sorted(table.rows), [b"BTCUSDT#1782864006739#000123456789",
-                                              b"BTCUSDT#1782864006739#000123456790"])
-        cells = table.rows[b"BTCUSDT#1782864006739#000123456789"]
+        stored_rows = connection.data(hbase.TRADES_TABLE)
+        self.assertEqual(sorted(stored_rows), [b"BTCUSDT#1782864006739#000123456789",
+                                               b"BTCUSDT#1782864006739#000123456790"])
+        cells = stored_rows[b"BTCUSDT#1782864006739#000123456789"]
         self.assertEqual(cells[b"t:price"], b"67000.1")
         self.assertEqual(cells[b"t:quote_volume"], b"1340.002")
         self.assertEqual(cells[b"t:is_best_match"], b"true")
+        self.assertEqual(cells[b"t:source"], b"binance")
+        # The live copy of the same trade owns these: an archive load must not blank them.
+        self.assertNotIn(b"t:ingested_at", cells)
+        self.assertNotIn(b"t:processed_at", cells)
 
     def test_a_month_is_split_into_small_ordered_partitions(self):
         # One big partition, as read from a single .csv.gz.

@@ -1,4 +1,4 @@
-"""Batch job: HDFS trades -> HBase `candles` (1h and/or 1d), with live alert counts from MongoDB.
+"""Batch job: HDFS trades -> HBase `candles` (1h and/or 1d), with the live alert counts of HBase `alerts`.
 
 The period is widened to whole hours/days, so every row written is complete; re-running a
 period overwrites the same cells.
@@ -11,10 +11,11 @@ Example:
 import argparse
 import logging
 import time
+from datetime import timedelta
 
 from pyspark.sql import SparkSession
 
-from cryptopulse_spark import candles, hbase, mongo_sink
+from cryptopulse_spark import candles, hbase
 from cryptopulse_spark.config import Settings, use_utc
 from cryptopulse_spark.jobs.history_load import csv_list
 from cryptopulse_spark.jobs.replay import parse_time
@@ -30,17 +31,32 @@ def interval_list(value: str) -> list[str]:
     return intervals
 
 
-def live_alerts(spark, database, symbols, start, end):
+ALERT_COLUMNS = [b"a:type", b"a:window_start", b"a:event_time"]
+
+
+def scan_live_alerts(table, symbols, start, end) -> list[tuple]:
+    """Live alerts about minutes in [start, end), as `candles.ALERTS_SCHEMA` tuples.
+
+    The key holds `event_time`, and a window alert is dated at the end of its minute: scan one
+    minute past `end`, then keep the alerts whose `window_start` is in the period.
+    """
+    rows = []
+    for symbol in symbols:
+        row_start, row_stop = hbase.alert_scan_range(hbase.LIVE_RUN, symbol, start, end + timedelta(minutes=1))
+        for _, data in table.scan(row_start=row_start.encode(), row_stop=row_stop.encode(), columns=ALERT_COLUMNS):
+            window_start = hbase.parse_time_text(data.get(b"a:window_start"))
+            event_time = hbase.parse_time_text(data.get(b"a:event_time"))
+            if start <= (window_start or event_time) < end:
+                rows.append((symbol, hbase.text(data, b"a:type"), window_start, event_time))
+    return rows
+
+
+def live_alerts(spark, settings, symbols, start, end):
     """Live alerts about minutes in [start, end), as a DataFrame (`candles.ALERTS_SCHEMA`)."""
-    cursor = database["alerts"].find(
-        {"run_id": "live", "mode": "live", "symbol": {"$in": symbols},
-         # window alerts carry event_time = end of their minute: look one minute further.
-         "event_time": {"$gte": start, "$lte": end}},
-        {"symbol": 1, "type": 1, "window_start": 1, "event_time": 1})
-    rows = [(d["symbol"], d["type"], d.get("window_start"), d["event_time"]) for d in cursor
-            if start <= (d.get("window_start") or d["event_time"]) < end]
-    # Zero alerts is a real answer (the counts become 0); say so, in case MongoDB was emptied.
-    LOG.info("%s live alerts in MongoDB for %s -> %s", len(rows), start.isoformat(), end.isoformat())
+    with hbase.session(settings) as connection:
+        rows = scan_live_alerts(connection.table(hbase.ALERTS_TABLE), symbols, start, end)
+    # Zero alerts is a real answer (the counts become 0); say so, in case the live data is gone.
+    LOG.info("%s live alerts in HBase for %s -> %s", len(rows), start.isoformat(), end.isoformat())
     return spark.createDataFrame(rows, candles.ALERTS_SCHEMA) if rows else None
 
 
@@ -56,7 +72,8 @@ def main() -> None:
     parser.add_argument("--end", required=True, help="UTC, exclusive")
     parser.add_argument("--source", choices=["history", "raw", "both"], default="both",
                         help="HDFS history archives, live raw messages, or both (deduplicated by event_id)")
-    parser.add_argument("--no-alerts", action="store_true", help="do not read MongoDB; keep the a:* cells already stored")
+    parser.add_argument("--no-alerts", action="store_true",
+                        help="do not count alerts; keep the a:* cells already stored (for periods Kafka no longer has)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     use_utc()
@@ -65,7 +82,6 @@ def main() -> None:
     spark = (SparkSession.builder.appName("cryptopulse-candles")
              .config("spark.sql.session.timeZone", "UTC").getOrCreate())
     began = time.monotonic()
-    database = None if args.no_alerts else mongo_sink.connect(settings.mongo_uri, settings.mongo_database)
     for interval in args.intervals:
         start, end = candles.align(parse_time(args.start), parse_time(args.end), interval)
         sources = []
@@ -77,7 +93,7 @@ def main() -> None:
         if trades is None:
             LOG.warning("%s: no trades in HDFS for %s -> %s", interval, start, end)
             continue
-        alerts = None if database is None else live_alerts(spark, database, args.symbols, start, end)
+        alerts = None if args.no_alerts else live_alerts(spark, settings, args.symbols, start, end)
         counts = None if alerts is None else candles.alert_counts(alerts, interval)
         # Small (one row per symbol and hour/day): compute everything before opening the HBase
         # connection, which the Thrift server closes after 60 s without a request.

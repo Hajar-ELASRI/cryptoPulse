@@ -10,8 +10,8 @@ from decimal import Decimal
 
 from pyspark.sql import SparkSession
 
-from cryptopulse_spark import candles, hbase, history, raw
-from cryptopulse_spark.jobs.candles import interval_list, write_candles
+from cryptopulse_spark import candles, hbase, hbase_sink, history, raw
+from cryptopulse_spark.jobs.candles import interval_list, scan_live_alerts, write_candles
 from tests.spark.fake_hbase import FakeTable
 
 SYMBOLS = ["BTCUSDT", "ETHUSDT"]
@@ -132,6 +132,24 @@ class CandleTests(unittest.TestCase):
         # The spike ends at 14:00 but is about 13:59, so it counts for hour 13.
         self.assertEqual(got, {H13: (1, 0, 2), datetime(2026, 7, 1, 14): (0, 1, 0)})
 
+    def test_live_alerts_are_read_from_hbase_by_the_minute_they_are_about(self):
+        table = FakeTable()
+        def alert(run, kind, window_start, event_time, trade_id=None):
+            return hbase_sink.alert_cells({"type": kind, "severity": "warning", "symbol": "BTCUSDT",
+                                           "event_time": event_time, "window_start": window_start,
+                                           "observed_value": 1.0, "threshold": 1.0, "unit": "x", "reason": "r",
+                                           "trade_id": trade_id}, run, H13)
+        end = datetime(2026, 7, 1, 14)
+        hbase.put_rows(table, [
+            alert("live", "VOLUME_SPIKE", datetime(2026, 7, 1, 13, 59), end),          # about 13:59: in
+            alert("live", "PRICE_MOVE", end, datetime(2026, 7, 1, 14, 1)),             # about 14:00: out
+            alert("live", "LARGE_TRADE", H13, datetime(2026, 7, 1, 13, 0, 1), 5),       # in
+            alert("replay-x", "LARGE_TRADE", H13, datetime(2026, 7, 1, 13, 0, 1), 5),   # another run: out
+        ], 10)
+        rows = scan_live_alerts(table, ["BTCUSDT"], H13, end)
+        self.assertEqual(sorted((r[1], r[2]) for r in rows),
+                         [("LARGE_TRADE", H13), ("VOLUME_SPIKE", datetime(2026, 7, 1, 13, 59))])
+
     def test_cells_and_column_owners(self):
         rows = candles.with_alerts(candles.candle_aggregates(self.trades(), "1h"), None).collect()
         table = FakeTable()
@@ -149,7 +167,7 @@ class CandleTests(unittest.TestCase):
         # Daily quote volume and trade count belong to the MapReduce job.
         self.assertNotIn(b"v:quote", daily)
         self.assertNotIn(b"v:trades", daily)
-        # A run without MongoDB keeps the alert counts already stored.
+        # A run with --no-alerts keeps the alert counts already stored.
         table.rows[b"BTCUSDT#1h#2026070113"][b"a:large_trade"] = b"2"
         write_candles(table, rows, "1h", 50, alerts=False)
         self.assertEqual(table.rows[b"BTCUSDT#1h#2026070113"][b"a:large_trade"], b"2")

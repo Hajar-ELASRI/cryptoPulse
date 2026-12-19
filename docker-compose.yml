@@ -165,8 +165,6 @@ services:
     depends_on:
       kafka-init:
         condition: service_completed_successfully
-      mongo-init:
-        condition: service_completed_successfully
       hadoop-init:
         condition: service_completed_successfully
       hbase-thrift:
@@ -196,8 +194,6 @@ services:
     depends_on:
       kafka-init:
         condition: service_completed_successfully
-      mongo-init:
-        condition: service_completed_successfully
       hadoop-init:
         condition: service_completed_successfully
       hbase-thrift:
@@ -226,8 +222,6 @@ services:
     env_file: .env
     depends_on:
       kafka-init:
-        condition: service_completed_successfully
-      mongo-init:
         condition: service_completed_successfully
       hadoop-init:
         condition: service_completed_successfully
@@ -289,11 +283,6 @@ services:
     restart: "no"
     volumes:
       - ./tests:/opt/cryptopulse/tests:ro
-    environment:
-      MONGO_TEST_URI: mongodb://mongo:27017
-    depends_on:
-      mongo:
-        condition: service_healthy
     command: ["python3", "-m", "unittest", "discover", "-s", "tests/spark", "-t", ".", "-v"]
 
   binance-collector:

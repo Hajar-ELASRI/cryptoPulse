@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from pyspark.sql import SparkSession, functions as F
 
-from cryptopulse_spark import mongo_sink, silver
+from cryptopulse_spark import hbase, silver
 
 SYMBOLS = ["BTCUSDT", "ETHUSDT"]
 
@@ -114,30 +114,34 @@ class SilverTests(unittest.TestCase):
             shutil.rmtree(directory, ignore_errors=True)
 
 
-class DocumentTests(unittest.TestCase):
-    def test_trade_document_uses_event_id_and_exact_decimals(self):
-        doc = mongo_sink.trade_document({"event_id": "binance:BTCUSDT:1", "price": Decimal("65000.50"),
-                                          "quantity": Decimal("0.02"), "quote_volume": Decimal("1300.01")})
-        self.assertEqual(doc["_id"], "binance:BTCUSDT:1")
-        self.assertEqual(str(doc["quote_volume"].to_decimal()), "1300.01")
+class KeyFitTests(unittest.TestCase):
+    """Values that cannot become an HBase row key are rejected in Silver, not a job failure."""
 
-    def test_rejected_document_id_is_the_kafka_position(self):
-        doc = mongo_sink.rejected_document({"topic": "crypto-trades", "partition": 2, "offset": 41, "reason": "x"})
-        self.assertEqual(doc["_id"], "crypto-trades:2:41")
+    setUpClass = classmethod(SilverTests.setUpClass.__func__)
+    tearDownClass = classmethod(SilverTests.tearDownClass.__func__)
+    raw = SilverTests.raw
+    reasons = SilverTests.reasons
 
-    @unittest.skipUnless(os.getenv("MONGO_TEST_URI"), "MONGO_TEST_URI is not set")
-    def test_bulk_upsert_is_idempotent(self):
-        from pymongo import MongoClient
-        client = MongoClient(os.environ["MONGO_TEST_URI"])
-        name = f"spark_test_{os.getpid()}"
-        try:
-            collection = client[name]["trades"]
-            docs = [{"_id": "a", "v": 1}, {"_id": "b", "v": 2}]
-            mongo_sink.bulk_upsert(collection, docs)
-            mongo_sink.bulk_upsert(collection, docs)
-            self.assertEqual(collection.count_documents({}), 2)
-        finally:
-            client.drop_database(name)
+    def test_trade_ids_over_twelve_digits_are_rejected(self):
+        self.assertEqual(self.reasons(trade(trade_id=10**12 - 1), trade(trade_id=10**12), trade(trade_id=-1)),
+                         [None, "invalid_trade_id", "invalid_trade_id"])
+
+    def test_times_before_1970_are_rejected(self):
+        self.assertEqual(self.reasons(trade(event_time="1969-12-31T23:59:59Z")), ["bad_timestamp"])
+
+    def test_cells_of_a_valid_and_a_rejected_trade(self):
+        parsed = silver.parse_trades(self.raw(trade(), "not json"), SYMBOLS)
+        row = silver.silver_trades(parsed).collect()[0].asDict()
+        key, cells = hbase.live_trade_cells(row)
+        self.assertEqual(key, b"BTCUSDT#1792141230250#000000000001")
+        self.assertEqual(cells[b"t:quote_volume"], b"1300.01")
+        self.assertEqual(cells[b"t:source"], b"binance")
+        self.assertEqual(cells[b"t:ingested_at"], b"2026-10-16T09:00:31.000Z")
+        rejected = silver.rejected_trades(parsed).collect()[0].asDict()
+        key, cells = hbase.rejected_cells(rejected)
+        self.assertEqual(key, b"crypto-trades#000#000000000001")
+        self.assertEqual(cells[b"e:reason"], b"invalid_json")
+        self.assertEqual(cells[b"e:raw"], b"not json")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ null for a valid trade, otherwise the documented rejection reason.
 
 from pyspark.sql import Column, DataFrame, functions as F, types as T
 
+from cryptopulse_spark.hbase import MAX_EPOCH_MS, MAX_TRADE_ID
+
 # 18 digits with 8 decimals covers Binance prices and quantities; the product has scale 16.
 DECIMAL = T.DecimalType(18, 8)
 
@@ -56,6 +58,9 @@ def parse_trades(raw: DataFrame, symbols: list[str]) -> DataFrame:
     reason = F.coalesce(
         F.when(F.col("not_json"), F.lit("invalid_json")),
         *[F.when(_missing(name), F.lit(f"missing_field:{name}")) for name in REQUIRED_FIELDS],
+        # The HBase key holds the id on 12 digits (docs/hbase-only.md section 5, rule 4). Old
+        # messages with longer ids are still in Kafka, so they are rejected, not a job failure.
+        F.when((F.col("trade_id") < 0) | (F.col("trade_id") > MAX_TRADE_ID), F.lit("invalid_trade_id")),
         F.when(F.col("price_d").isNull(), F.lit("invalid_price")),
         F.when(F.col("quantity_d").isNull(), F.lit("invalid_quantity")),
         F.when(F.col("price_d") <= 0, F.lit("non_positive_price")),
@@ -63,6 +68,9 @@ def parse_trades(raw: DataFrame, symbols: list[str]) -> DataFrame:
         F.when(~F.col("symbol").isin(symbols), F.lit("unknown_symbol")),
         F.when(F.col("event_ts").isNull(), F.lit("bad_timestamp")),
         F.when(F.col("event_ts") > F.current_timestamp() + F.expr("INTERVAL 1 DAY"),
+               F.lit("bad_timestamp")),
+        # ... and the time as epoch milliseconds on 13 digits, never before 1970.
+        F.when((F.unix_millis("event_ts") < 0) | (F.unix_millis("event_ts") > MAX_EPOCH_MS),
                F.lit("bad_timestamp")),
     )
     return parsed.withColumn("reason", reason)
