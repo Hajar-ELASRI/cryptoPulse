@@ -198,6 +198,26 @@ Alert counts come from HBase `alerts`: one scan per symbol from `live#SYM#<start
 
 Known gap: the MapReduce job reads the history CSV, so a day that exists only in `raw/trades` (live data, no archive yet) has no daily `v:quote`/`v:trades` until its archive is loaded. Its hourly rows are complete.
 
+## Check on the cluster
+
+`jobs/check_hbase.py` reads what the jobs wrote and writes nothing. It counts the rows of the 8 tables (`trades`, `indicators` and `runs` must not be empty), checks the newest rows of each against [hbase-only.md](hbase-only.md) (row keys, empty instead of `None`, ISO UTC times with milliseconds, decimals without exponent or trailing zero), follows `ref_trade`, `ref_indicator` and the article of each `news_by_symbol` row, and checks the thresholds in the `live` row of `runs`. It runs in the Spark image, without Spark, and exits 1 on any failure:
+
+```sh
+docker compose --profile spark run --rm --no-deps spark-trades python3 -m cryptopulse_spark.jobs.check_hbase
+```
+
+To check that a replay is reproducible, run the same replay twice (section above, with `--run-id replay-check`) and the check after each:
+
+```sh
+docker compose --profile spark run --rm --no-deps -v /tmp:/tmp spark-trades \
+  python3 -m cryptopulse_spark.jobs.check_hbase --run replay-check --save /tmp/replay-check.json
+# second replay, then:
+docker compose --profile spark run --rm --no-deps -v /tmp:/tmp spark-trades \
+  python3 -m cryptopulse_spark.jobs.check_hbase --run replay-check --compare /tmp/replay-check.json
+```
+
+The run must be `complete`, and its `indicators` and `alerts` row counts must be the same both times. For the live jobs, note the row counts, restart `spark-indicators` and look again after the next minute: the minutes already written are rewritten on the same keys, so only new minutes add rows.
+
 ## Tests
 
 ```sh

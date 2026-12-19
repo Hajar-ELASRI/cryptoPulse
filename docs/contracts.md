@@ -68,7 +68,7 @@ Messages that fail validation, from every topic: `reason` (`invalid_json`, `miss
 
 | Column | Notes |
 |---|---|
-| `trade_count` | integer |
+| `trade_count` | integer, always present and at least 1 (a minute without trades has no row) |
 | `base_volume` | sum of `quantity` (BTC, ETH) |
 | `quote_volume` | sum of `quote_volume` (USDT) |
 | `min_price`, `max_price`, `avg_price` | `avg_price` is the simple mean of trade prices |
