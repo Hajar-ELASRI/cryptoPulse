@@ -1,6 +1,6 @@
 # CryptoPulse — Spark pipeline (Ali)
 
-Every Spark job writes HBase; MongoDB is no longer used. Tables, row keys and the reasons behind them are in [hbase-only.md](hbase-only.md); the columns as written are in [`contracts.md`](contracts.md#spark-output-contracts-v2-hbase-ali).
+Every Spark job writes HBase. Tables, row keys and the reasons behind them are in [hbase-only.md](hbase-only.md); the columns as written are in [`contracts.md`](contracts.md#spark-output-contracts-v2-hbase-ali).
 
 The jobs need HBase (Thrift on `hbase-thrift:9090`) with the 8 tables of `hbase/init/tables.rb`. Settings: `HBASE_THRIFT_HOST` (`hbase-thrift`), `HBASE_THRIFT_PORT` (9090), `HBASE_BATCH_SIZE` (1000), `HDFS_ROOT` (default `hdfs://namenode:8020/cryptopulse`).
 
@@ -197,6 +197,26 @@ Worked example (hour 13:00, from `test_candles.py`): trades 100 × 1, 104 × 2, 
 Alert counts come from HBase `alerts`: one scan per symbol from `live#SYM#<start ms>` to one minute past the end, then a filter on `a:window_start`, because a window alert is dated at the end of its minute. A `VOLUME_SPIKE` for 13:59 has `event_time` 14:00 but counts for hour 13. `--no-alerts` leaves the `a:*` cells as they are: use it for live periods older than what Kafka still keeps, so the counts are not replaced by 0. Otherwise a period without live alerts gets 0, and the job logs how many alerts it read. A missing `history/trades` or `raw/trades` folder means that source has no data yet; any other read error stops the job.
 
 Known gap: the MapReduce job reads the history CSV, so a day that exists only in `raw/trades` (live data, no archive yet) has no daily `v:quote`/`v:trades` until its archive is loaded. Its hourly rows are complete.
+
+## Check on the cluster
+
+`jobs/check_hbase.py` reads what the jobs wrote and writes nothing. It counts the rows of the 8 tables (`trades`, `indicators` and `runs` must not be empty), checks the newest rows of each against [hbase-only.md](hbase-only.md) (row keys, empty instead of `None`, ISO UTC times with milliseconds, decimals without exponent or trailing zero), follows `ref_trade`, `ref_indicator` and the article of each `news_by_symbol` row, and checks the thresholds in the `live` row of `runs`. It runs in the Spark image, without Spark, and exits 1 on any failure:
+
+```sh
+docker compose --profile spark run --rm --no-deps spark-trades python3 -m cryptopulse_spark.jobs.check_hbase
+```
+
+To check that a replay is reproducible, run the same replay twice (section above, with `--run-id replay-check`) and the check after each:
+
+```sh
+docker compose --profile spark run --rm --no-deps -v /tmp:/tmp spark-trades \
+  python3 -m cryptopulse_spark.jobs.check_hbase --run replay-check --save /tmp/replay-check.json
+# second replay, then:
+docker compose --profile spark run --rm --no-deps -v /tmp:/tmp spark-trades \
+  python3 -m cryptopulse_spark.jobs.check_hbase --run replay-check --compare /tmp/replay-check.json
+```
+
+The run must be `complete`, and its `indicators` and `alerts` row counts must be the same both times. For the live jobs, note the row counts, restart `spark-indicators` and look again after the next minute: the minutes already written are rewritten on the same keys, so only new minutes add rows.
 
 ## Tests
 
