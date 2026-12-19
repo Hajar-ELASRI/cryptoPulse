@@ -1,7 +1,6 @@
 package com.cryptopulse.api;
 
 import io.swagger.v3.oas.annotations.Operation;
-import java.time.Instant;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,7 +12,6 @@ import static com.cryptopulse.api.HistoryRepository.Interval;
 @RestController
 @RequestMapping("/api/history")
 class HistoryController {
-    private static final Instant LAST_HBASE_MILLISECOND = Instant.ofEpochMilli(9_999_999_999_999L);
     private final HistoryRepository history;
 
     HistoryController(HistoryRepository history) {
@@ -37,10 +35,6 @@ class HistoryController {
     }
 
     private static MarketFilter range(String symbol, String from, String to, int limit) {
-        MarketFilter range = MarketFilter.parse(symbol, from, to, 0, limit, null, null, null, null, true);
-        if (range.from().isBefore(Instant.EPOCH) || range.to().isAfter(LAST_HBASE_MILLISECOND)) {
-            throw new IllegalArgumentException("from and to must fit the HBase timestamp range");
-        }
-        return range;
+        return MarketFilter.parse(symbol, from, to, 0, limit, null, null, null, null, true);
     }
 }

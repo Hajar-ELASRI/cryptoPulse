@@ -14,7 +14,7 @@ public final class ApiModels {
         Instant eventTime, Instant processedAt, Instant storedAt) {}
     public record Analytics(String symbol, Instant from, Instant to, String runId, List<Indicator> indicators) {}
     public record Replay(String runId, List<Indicator> indicators, List<Alert> alerts) {}
-    public record Run(String runId, List<String> symbols, Instant start, Instant end, long indicatorCount, long alertCount) {}
+    public record Run(String runId, List<String> symbols, Instant start, Instant end, long indicatorCount, long alertCount, String status) {}
     public record Error(String code, String message, Instant timestamp) {}
 }
 

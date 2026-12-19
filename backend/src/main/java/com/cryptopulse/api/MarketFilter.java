@@ -2,15 +2,18 @@ package com.cryptopulse.api;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
+import java.util.List;
 record MarketFilter(String symbol, Instant from, Instant to, int page, int limit,
     String type, String severity, String label, String runId, boolean ascending) {
+    static final List<String> SYMBOLS = List.of("BTCUSDT", "ETHUSDT");
+
     static MarketFilter parse(String symbol, String from, String to, int page, int limit,
         String type, String severity, String label, String runId, boolean ascending) {
-        if (page < 0 || page > 10000) throw new IllegalArgumentException("page must be between 0 and 10000");
+        if (page < 0 || page > 19) throw new IllegalArgumentException("page must be between 0 and 19");
         if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
         if (symbol != null) {
             symbol = symbol.toUpperCase(Locale.ROOT);
-            if (!Set.of("BTCUSDT", "ETHUSDT").contains(symbol)) throw new IllegalArgumentException("Unknown symbol: " + symbol);
+            if (!SYMBOLS.contains(symbol)) throw new IllegalArgumentException("Unknown symbol: " + symbol);
         }
         Instant start = timestamp(from), end = timestamp(to);
         if (start != null && end != null && !start.isBefore(end)) throw new IllegalArgumentException("from must be before to");
@@ -26,7 +29,12 @@ record MarketFilter(String symbol, Instant from, Instant to, int page, int limit
     }
     private static Instant timestamp(String value) {
         if (value == null) return null;
-        try { return Instant.parse(value); }
+        try {
+            Instant time = Instant.parse(value);
+            if (time.isBefore(Instant.EPOCH) || time.isAfter(Instant.ofEpochMilli(9_999_999_999_999L)))
+                throw new IllegalArgumentException("from and to must fit the HBase timestamp range");
+            return time;
+        }
         catch (java.time.format.DateTimeParseException e) {
             throw new IllegalArgumentException("from and to must be ISO-8601 timestamps with a UTC offset");
         }
