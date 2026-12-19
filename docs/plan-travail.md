@@ -1,6 +1,6 @@
 # CryptoPulse — plan de travail de l'équipe
 
-> Document de cadrage initial avec trois rôles A/B/C. Pour la répartition actuelle entre quatre membres et l'état vérifié, utiliser le [contexte général](project-context.md), les [briefs individuels](team/README.md) et le [rapport d'ingestion](validation-ingestion.md). Les mentions d'une validation Docker encore à faire ci-dessous décrivent l'état initial.
+> Document de cadrage initial avec trois rôles A/B/C. Pour la répartition actuelle entre quatre membres et l'état vérifié, utiliser le [contexte général](project-context.md), les [briefs individuels](team/README.md) et le [rapport d'ingestion](validation-ingestion.md). Les mentions d'une validation Docker encore à faire ci-dessous décrivent l'état initial. Le stockage a changé depuis : HBase est la base de données, voir [hbase-only.md](hbase-only.md).
 
 ## Objectif
 
@@ -9,7 +9,7 @@ CryptoPulse ne doit pas seulement archiver les transactions. Le pipeline doit tr
 ## État actuel
 
 - Le dépôt GitHub est `Hajar-ELASRI/cryptoPulse`. La base de la partie A a été poussée sur `codex/person-a-ingestion`.
-- Le dépôt contient le Compose local Kafka, MongoDB et Spark, les collecteurs Binance/RSS/Reddit, l'import historique, le service de sentiment, le README et le contrat initial dans [`contracts.md`](contracts.md).
+- Le dépôt contient le Compose local Kafka, HDFS, HBase et Spark, les collecteurs Binance/RSS/Reddit, l'import historique, le service de sentiment, le README et le contrat initial dans [`contracts.md`](contracts.md).
 - Les tests unitaires de normalisation ont déjà été exécutés avec succès. Le démarrage de toute la pile et le flux de bout en bout restent à vérifier avec Docker.
 - Le dépôt n'a pas encore de branches d'équipe `main` et `develop`. À décider au kickoff : le coordinateur crée `develop` pour l'intégration et `main` pour la version de démonstration, puis les PR des membres visent `develop`.
 - Le contrat des événements est une proposition de départ. A, B et C doivent le relire ensemble avant de figer les noms, champs et types.
@@ -48,13 +48,12 @@ Formule de variation : `100 × (prix_moyen_courant - prix_moyen_précédent) / p
 
 Les seuils doivent être configurables et expliqués dans le rapport. Commencez avec des valeurs choisies pour la démonstration et ajustez-les après observation des données.
 
-### Résultats MongoDB attendus
+### Résultats attendus dans HBase
 
-- `trades` : événements valides nettoyés et enrichis, avec `quote_volume` et timestamp BSON ;
+- `trades` : événements valides nettoyés et enrichis, avec `quote_volume` et heure UTC ; l'historique importé y est aussi, utilisable par le replay ;
 - `indicators` : une ligne par symbole et minute avec les agrégats ;
 - `alerts` : type, gravité, symbole, heure, valeur observée et seuil déclencheur ;
-- `news`, `social_posts`, `sentiment` : éléments nettoyés et scores de sentiment ;
-- `trades_history` : historique importé, utilisable par le replay.
+- `articles` : éléments nettoyés et scores de sentiment.
 
 Personne B confirme les schémas de sortie avec A et C et les ajoute au contrat avant d'implémenter les traitements.
 
@@ -62,12 +61,12 @@ Personne B confirme les schémas de sortie avec A et C et les ajoute au contrat 
 
 ### Personne A — ingestion et infrastructure
 
-**Déjà préparé dans la branche actuelle :** Compose Kafka/MongoDB/Spark, topics, normalisation des messages Binance, collecteurs RSS et Reddit, chargement historique par lots, service de sentiment, exemple de `.env` et contrat initial.
+**Déjà préparé dans la branche actuelle :** Compose Kafka/HDFS/HBase/Spark, topics, normalisation des messages Binance, collecteurs RSS et Reddit, chargement historique par lots, service de sentiment, exemple de `.env` et contrat initial.
 
 **À faire maintenant :**
 
 1. Relire le contrat avec B et C et convenir des types/horodatages avant l'intégration.
-2. Démarrer Docker et valider Compose, Kafka, MongoDB et Spark sur la machine de l'équipe.
+2. Démarrer Docker et valider Compose, Kafka, HDFS, HBase et Spark sur la machine de l'équipe.
 3. Vérifier les messages réels des topics `crypto-trades` et `crypto-news`; pour Reddit, configurer les accès nécessaires dans `.env` sans les committer.
 4. Faire un petit import historique (un symbole, un mois), vérifier les dates et les doublons, puis augmenter le volume.
 5. Confirmer avec B où le résultat du sentiment sera stocké et tester la publication dans `crypto-sentiment`.
@@ -81,11 +80,11 @@ Personne B confirme les schémas de sortie avec A et C et les ajoute au contrat 
 2. Implémenter la couche Silver : schéma explicite, conversions Decimal/timestamp, validation, déduplication avec watermark et traitement des événements en retard.
 3. Enrichir les transactions avec `quote_volume` et fenêtre temporelle.
 4. Calculer les indicateurs par minute et les moyennes glissantes ; définir les seuils et règles d'anomalie avec l'équipe.
-5. Écrire les événements transformés dans les collections MongoDB convenues, avec checkpoint Spark et index nécessaires.
+5. Écrire les événements transformés dans les tables HBase convenues, avec checkpoint Spark et clés de ligne stables.
 6. Permettre le replay : la même logique d'indicateurs et d'alertes doit pouvoir traiter l'historique.
 7. Mesurer et documenter le débit, le délai, les partitions, les checkpoints et les limites du prototype.
 
-**Livrable B :** les collections `trades`, `indicators` et `alerts` contiennent des résultats transformés et expliqués, pas seulement les messages d'origine.
+**Livrable B :** les tables `trades`, `indicators` et `alerts` contiennent des résultats transformés et expliqués, pas seulement les messages d'origine.
 
 ### Personne C — API et tableau de bord
 
@@ -99,7 +98,7 @@ Personne B confirme les schémas de sortie avec A et C et les ajoute au contrat 
 
 ### Travail collectif
 
-- Confirmer les contrats Kafka, MongoDB et REST dans `docs/contracts.md` avant le développement parallèle ; toute modification est validée par les trois membres.
+- Confirmer les contrats Kafka, HBase et REST dans `docs/contracts.md` avant le développement parallèle ; toute modification est validée par les trois membres.
 - Écrire une issue par tâche. Utiliser le tableau `To do → Doing → Review → Done`.
 - Travailler sur des branches de fonctionnalité ; ouvrir une PR vers `develop`, demander une revue d'un autre membre, et ne pas pousser directement sur `main`/`develop`.
 - Faire un point court tous les deux jours pour signaler blocages et changements de contrat.
@@ -110,7 +109,7 @@ Personne B confirme les schémas de sortie avec A et C et les ajoute au contrat 
 ### Étape 0 — Kickoff (tous)
 
 - Confirmer la visibilité et les branches de travail du dépôt ; initialiser `main` et `develop` si l'équipe adopte le workflow prévu.
-- Valider les quatre contrats (topics Kafka, collections MongoDB, routes REST, types/timestamps) et décider des seuils de démonstration.
+- Valider les quatre contrats (topics Kafka, tables HBase, routes REST, types/timestamps) et décider des seuils de démonstration.
 - Créer les issues assignées aux personnes A, B et C.
 
 ### Étape 1 — Construire en parallèle
@@ -119,7 +118,7 @@ Personne B confirme les schémas de sortie avec A et C et les ajoute au contrat 
 - B implémente le job Spark et ses transformations avec des messages d'exemple.
 - C monte l'API et les vues principales avec des données simulées conformes au contrat.
 
-**Passage à l'étape suivante lorsque :** Spark lit un message de test, écrit un document transformé dans MongoDB et l'API peut le retourner.
+**Passage à l'étape suivante lorsque :** Spark lit un message de test, écrit une ligne transformée dans HBase et l'API peut le retourner.
 
 ### Étape 2 — Ajouter la valeur ajoutée
 
@@ -133,7 +132,7 @@ Personne B confirme les schémas de sortie avec A et C et les ajoute au contrat 
 
 - Remplacer les données simulées par les données réelles.
 - Vérifier les noms de champs, types, fuseaux horaires, déduplication, redémarrage et erreurs réseau.
-- Suivre un même événement de la source jusqu'à MongoDB puis jusqu'à l'écran.
+- Suivre un même événement de la source jusqu'à HBase puis jusqu'à l'écran.
 
 ### Étape 4 — Préparer la soutenance
 

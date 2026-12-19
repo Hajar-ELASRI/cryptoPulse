@@ -7,10 +7,12 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 from pyspark.sql import SparkSession, functions as F
 
-from cryptopulse_spark import gold, mongo_sink, silver
+from cryptopulse_spark import gold, hbase, hbase_sink, silver
+from tests.spark.fake_hbase import FakeConnection
 
 T0 = datetime(2026, 10, 16, 9, 0, 0)
 PARAMS = gold.AlertParams()
@@ -172,29 +174,40 @@ class GoldTests(unittest.TestCase):
             shutil.rmtree(directory, ignore_errors=True)
 
 
-class DocumentTests(unittest.TestCase):
-    def test_indicator_document_id_and_decimals(self):
+class CellTests(unittest.TestCase):
+    def test_indicator_cells_and_empty_optional_columns(self):
         row = {"symbol": "BTCUSDT", "window_start": T0, "window_end": T0 + timedelta(minutes=1), "trade_count": 3,
-               "base_volume": Decimal("4"), "quote_volume": Decimal("402"), "min_price": Decimal("98"),
+               "base_volume": Decimal("4"), "quote_volume": Decimal("402.000"), "min_price": Decimal("98"),
                "max_price": Decimal("102"), "avg_price": Decimal("100"), "open_price": Decimal("100"),
-               "close_price": Decimal("98"), "change_pct": None, "prev_window_start": None}
-        doc = mongo_sink.indicator_document(row, "live", "live", T0)
-        self.assertEqual(doc["_id"], "live:BTCUSDT:2026-10-16T09:00:00Z")
-        self.assertEqual(str(doc["close_price"].to_decimal()), "98")
-        self.assertIsNone(doc["change_pct"])
+               "close_price": Decimal("98.00000000"), "change_pct": None, "prev_window_start": None}
+        key, cells = hbase_sink.indicator_cells(row, "live", T0)
+        self.assertEqual(key, b"live#BTCUSDT#202610160900")
+        self.assertEqual(cells[b"i:close_price"], b"98")
+        self.assertEqual(cells[b"i:quote_volume"], b"402")
+        # Null columns are written empty, so a rewrite clears an old value.
+        self.assertEqual(cells[b"i:change_pct"], b"")
+        self.assertEqual(cells[b"i:prev_window_start"], b"")
+        self.assertEqual(cells[b"i:updated_at"], b"2026-10-16T09:00:00.000Z")
 
-    def test_alert_document_id_uses_window_or_trade(self):
-        base = {"type": "VOLUME_SPIKE", "severity": "warning", "symbol": "BTCUSDT", "event_time": T0,
+    def test_alert_cells_point_to_their_trade_or_minute(self):
+        base = {"type": "VOLUME_SPIKE", "severity": "warning", "symbol": "BTCUSDT", "event_time": T0 + timedelta(minutes=1),
                 "window_start": T0, "observed_value": 3.0, "threshold": 2.0, "baseline": 1.0, "unit": "ratio",
-                "reason": "r", "ref_event_id": None}
-        self.assertEqual(mongo_sink.alert_document(base, "replay-x", "replay", T0)["_id"],
-                         "replay-x:VOLUME_SPIKE:BTCUSDT:2026-10-16T09:00:00Z")
-        trade = dict(base, type="LARGE_TRADE", ref_event_id="binance:BTCUSDT:7")
-        self.assertEqual(mongo_sink.alert_document(trade, "live", "live", T0)["_id"],
-                         "live:LARGE_TRADE:BTCUSDT:binance:BTCUSDT:7")
+                "reason": "r", "ref_event_id": None, "trade_id": None}
+        key, cells = hbase_sink.alert_cells(base, "replay-x", T0)
+        self.assertEqual(key, b"replay-x#BTCUSDT#1792141260000#VOLUME_SPIKE#000000000000")
+        self.assertEqual(cells[b"a:ref_indicator"], b"replay-x#BTCUSDT#202610160900")
+        self.assertEqual(cells[b"a:ref_trade"], b"")
+        self.assertEqual(cells[b"a:ref_event_id"], b"")
+
+        trade = dict(base, type="LARGE_TRADE", event_time=T0 + timedelta(seconds=5, milliseconds=1),
+                     baseline=None, ref_event_id="binance:BTCUSDT:7", trade_id=7)
+        key, cells = hbase_sink.alert_cells(trade, "live", T0)
+        self.assertEqual(key, b"live#BTCUSDT#1792141205001#LARGE_TRADE#000000000007")
+        self.assertEqual(cells[b"a:ref_trade"], b"BTCUSDT#1792141205001#000000000007")
+        self.assertEqual(cells[b"a:ref_indicator"], b"")  # raised before its minute is finished
+        self.assertEqual(cells[b"a:baseline"], b"")
 
 
-@unittest.skipUnless(os.getenv("MONGO_TEST_URI"), "MONGO_TEST_URI is not set")
 class ProcessWindowsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -205,26 +218,37 @@ class ProcessWindowsTests(unittest.TestCase):
         cls.spark.stop()
 
     def test_context_comes_from_stored_windows_and_rewrites_are_idempotent(self):
-        from pymongo import MongoClient
-        client = MongoClient(os.environ["MONGO_TEST_URI"])
-        name = f"gold_test_{os.getpid()}"
-        database = client[name]
-        try:
-            series = [(100, 1000)] * 25 + [(101, 3000)]
-            windows = window_rows(self.spark, series)
-            early = windows.filter(F.col("window_start") < T0 + timedelta(minutes=25))
-            late = windows.filter(F.col("window_start") >= T0 + timedelta(minutes=25))
-            mongo_sink.process_windows(self.spark, database, early, "live", "live", PARAMS, T0)
-            self.assertEqual(database["alerts"].count_documents({}), 0)
-            for _ in range(2):                                   # the second pass rewrites the same documents
-                mongo_sink.process_windows(self.spark, database, late, "live", "live", PARAMS, T0)
-            self.assertEqual(database["indicators"].count_documents({}), 26)
-            self.assertEqual(sorted(a["type"] for a in database["alerts"].find()), ["PRICE_MOVE", "VOLUME_SPIKE"])
-            last = database["indicators"].find_one({"_id": "live:BTCUSDT:2026-10-16T09:25:00Z"})
-            self.assertEqual(last["change_pct"], 1.0)
-            self.assertEqual(last["prev_window_start"], T0 + timedelta(minutes=24))
-        finally:
-            client.drop_database(name)
+        fake = FakeConnection()
+        settings = SimpleNamespace(hbase_batch_size=7)
+        series = [(100, 1000)] * 25 + [(101, 3000)]
+        windows = window_rows(self.spark, series)
+        early = windows.filter(F.col("window_start") < T0 + timedelta(minutes=25))
+        late = windows.filter(F.col("window_start") >= T0 + timedelta(minutes=25))
+        hbase_sink.process_windows(self.spark, settings, early, "live", PARAMS, T0, fake.connect)
+        self.assertEqual(len(fake.data(hbase.ALERTS_TABLE)), 0)
+        for _ in range(2):  # the second pass rewrites the same rows, and must not read its own result
+            hbase_sink.process_windows(self.spark, settings, late, "live", PARAMS, T0, fake.connect)
+        self.assertEqual(len(fake.data(hbase.INDICATORS_TABLE)), 26)
+        alerts = fake.data(hbase.ALERTS_TABLE)
+        self.assertEqual(sorted(c[b"a:type"] for c in alerts.values()), [b"PRICE_MOVE", b"VOLUME_SPIKE"])
+        last = fake.data(hbase.INDICATORS_TABLE)[b"live#BTCUSDT#202610160925"]
+        self.assertEqual(last[b"i:change_pct"], b"1")
+        self.assertEqual(last[b"i:prev_window_start"], b"2026-10-16T09:24:00.000Z")
+        spike = next(c for c in alerts.values() if c[b"a:type"] == b"VOLUME_SPIKE")
+        self.assertIn(spike[b"a:ref_indicator"], fake.data(hbase.INDICATORS_TABLE))
+
+    def test_context_is_strictly_before_and_limited(self):
+        fake = FakeConnection()
+        settings = SimpleNamespace(hbase_batch_size=100)
+        rows = [hbase_sink.indicator_cells({"symbol": "BTCUSDT", "window_start": T0 + timedelta(minutes=i),
+                                            "close_price": Decimal(i + 1), "quote_volume": Decimal("10")}, run, T0)
+                for i in range(30) for run in ("live", "replay-a")]
+        hbase.write(settings, hbase.INDICATORS_TABLE, rows, 100, fake.connect)
+        got = hbase_sink.context_rows(settings, "live", {"BTCUSDT": T0 + timedelta(minutes=25)}, 20, fake.connect)
+        starts = [r[1] for r in got]
+        self.assertEqual(len(got), 20)
+        self.assertEqual(max(starts), T0 + timedelta(minutes=24))
+        self.assertEqual(min(starts), T0 + timedelta(minutes=5))
 
 
 if __name__ == "__main__":

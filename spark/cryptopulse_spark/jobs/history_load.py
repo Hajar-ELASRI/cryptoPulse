@@ -1,4 +1,4 @@
-"""Batch job: Binance CSV in HDFS -> typed Parquet in HDFS -> HBase `trades_history`.
+"""Batch job: Binance CSV in HDFS -> typed Parquet in HDFS -> HBase `trades` (with `source = binance`).
 
 Re-running a month gives the same result: its Parquet partition is replaced and the HBase
 puts land on the same row keys.

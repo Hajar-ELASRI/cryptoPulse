@@ -6,7 +6,7 @@ from collectors.binance import normalize_trade
 from collectors.common import iso_from_epoch
 from collectors.reddit import normalize_post
 from collectors.rss import normalize_article
-from scripts.historical_loader import configured_months, parse_trade_row, previous_months
+from scripts.historical_loader import configured_months, previous_months
 from sentiment.service import classify
 
 
@@ -24,9 +24,6 @@ class IngestionTests(unittest.TestCase):
 
     def test_microsecond_history_and_completed_months(self):
         self.assertEqual(iso_from_epoch(1735689600000000), "2025-01-01T00:00:00Z")
-        document = parse_trade_row(["42", "64000.10", "0.2", "12800.02", "1735689600000000", "False", "True"], "BTCUSDT")
-        self.assertEqual(document["event_id"], "binance:BTCUSDT:42")
-        self.assertEqual(document["event_time"].isoformat(), "2025-01-01T00:00:00+00:00")
         self.assertEqual(previous_months(3, date(2026, 1, 16)), ["2025-10", "2025-11", "2025-12"])
 
     def test_news_dedup_key_is_stable(self):
@@ -47,8 +44,6 @@ class IngestionTests(unittest.TestCase):
         for value in ("NaN", "Infinity", "-Infinity", "0", "-1", "not-a-number"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 normalize_trade({"e": "trade", "s": "BTCUSDT", "t": 42, "p": value, "q": "0.2", "T": 1735689600000, "m": False})
-            with self.subTest(history=value), self.assertRaises(ValueError):
-                parse_trade_row(["42", "64000.10", value, "12800.02", "1735689600000000", "False", "True"], "BTCUSDT")
 
     def test_sentiment_recognizes_punctuation_and_cashtags(self):
         event = {"event_id": "rss:example", "title": "Bitcoin, $ETH surge!", "event_time": "2025-01-01T00:00:00Z"}

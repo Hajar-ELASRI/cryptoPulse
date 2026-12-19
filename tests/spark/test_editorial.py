@@ -2,11 +2,15 @@
 
 import json
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 
 from pyspark.sql import SparkSession
 
-from cryptopulse_spark import editorial, mongo_sink
+from types import SimpleNamespace
+
+from cryptopulse_spark import editorial, hbase, hbase_sink
+from tests.spark.fake_hbase import FakeConnection
 
 KAFKA_TIME = datetime(2026, 10, 16, 9, 1, tzinfo=timezone.utc)
 
@@ -81,8 +85,85 @@ class EditorialTests(unittest.TestCase):
         parsed = self.parsed(("crypto-news", NEWS), ("crypto-social", SOCIAL), ("crypto-sentiment", SENTIMENT))
         self.assertEqual([editorial.typed(parsed, t).count() for t in editorial.TOPICS], [1, 1, 1])
 
-    def test_document_id_is_the_event_id(self):
-        self.assertEqual(mongo_sink.editorial_document({"event_id": "rss:abc"})["_id"], "rss:abc")
+
+
+class EditorialHBaseTests(unittest.TestCase):
+    """`articles`, `news_by_symbol` and `rejected`, on an in-memory HBase."""
+
+    setUpClass = classmethod(EditorialTests.setUpClass.__func__)
+    tearDownClass = classmethod(EditorialTests.tearDownClass.__func__)
+    parsed = EditorialTests.parsed
+
+    def write(self, fake, *messages):
+        settings = SimpleNamespace(hbase_batch_size=2)
+        return hbase_sink.write_editorial_batch(settings, self.parsed(*messages), fake.connect)
+
+    def test_article_sentiment_and_index_rows(self):
+        fake = FakeConnection()
+        counts = self.write(fake, ("crypto-news", NEWS), ("crypto-social", SOCIAL), ("crypto-sentiment", SENTIMENT),
+                            ("crypto-news", "not json"))
+        self.assertEqual(counts["articles"], 3)
+        article = fake.data(hbase.ARTICLES_TABLE)[b"rss:abc"]
+        self.assertEqual(article[b"c:title"], b"Bitcoin rallies")
+        self.assertEqual(article[b"c:topic"], b"crypto-news")
+        self.assertEqual(article[b"c:event_time"], b"2026-10-16T09:00:00.000Z")
+        self.assertEqual(article[b"s:label"], b"positive")
+        self.assertEqual(article[b"s:score"], b"0.62")
+        self.assertEqual(article[b"s:symbols"], b"BTC,ETH")
+        self.assertEqual(article[b"s:trade_symbols"], b"BTCUSDT,ETHUSDT")
+        self.assertEqual(fake.data(hbase.ARTICLES_TABLE)[b"reddit:p1"][b"c:num_comments"], b"3")
+        ms = hbase.epoch_ms(datetime(2026, 10, 16, 9))
+        self.assertEqual(sorted(fake.data(hbase.NEWS_TABLE)), sorted(
+            f"{s}#{ms}#rss:abc".encode() for s in ("ALL", "BTCUSDT", "ETHUSDT")))
+        self.assertEqual(fake.data(hbase.NEWS_TABLE)[f"ALL#{ms}#rss:abc".encode()],
+                         {b"n:label": b"positive", b"n:score": b"0.62"})
+        (rejected,) = fake.data(hbase.REJECTED_TABLE).values()
+        self.assertEqual(rejected[b"e:reason"], b"invalid_json")
+
+    def test_first_time_wins_and_dropped_symbols_leave_the_index(self):
+        fake = FakeConnection()
+        self.write(fake, ("crypto-news", NEWS), ("crypto-sentiment", SENTIMENT))
+        # After a restart, RSS gives the same article a new time, and the sentiment now names BTC only.
+        later = dict(NEWS, event_time="2026-10-16T11:00:00Z")
+        btc_only = dict(SENTIMENT, event_time="2026-10-16T11:00:00Z", symbols=["BTC"],
+                        processed_at="2026-10-16T11:00:06Z")
+        self.write(fake, ("crypto-news", later), ("crypto-sentiment", btc_only))
+        self.assertEqual(fake.data(hbase.ARTICLES_TABLE)[b"rss:abc"][b"c:event_time"], b"2026-10-16T09:00:00.000Z")
+        ms = hbase.epoch_ms(datetime(2026, 10, 16, 9))
+        self.assertEqual(sorted(fake.data(hbase.NEWS_TABLE)),
+                         [f"ALL#{ms}#rss:abc".encode(), f"BTCUSDT#{ms}#rss:abc".encode()])
+
+    def test_a_retry_after_a_crash_still_removes_dropped_symbols(self):
+        fake = FakeConnection()
+        self.write(fake, ("crypto-news", NEWS), ("crypto-sentiment", SENTIMENT))
+        btc_only = dict(SENTIMENT, symbols=["BTC"], processed_at="2026-10-16T11:00:06Z")
+        real_put, calls = hbase_sink._put, []
+
+        def crash_on_articles(settings, table, rows, connect_to):
+            calls.append(table)
+            if table == hbase.ARTICLES_TABLE and len(calls) == 1:
+                raise RuntimeError("thrift went away")
+            return real_put(settings, table, rows, connect_to)
+
+        with mock.patch.object(hbase_sink, "_put", crash_on_articles):
+            with self.assertRaises(RuntimeError):
+                self.write(fake, ("crypto-sentiment", btc_only))
+            self.write(fake, ("crypto-sentiment", btc_only))  # the retried batch
+        ms = hbase.epoch_ms(datetime(2026, 10, 16, 9))
+        self.assertEqual(sorted(fake.data(hbase.NEWS_TABLE)),
+                         [f"ALL#{ms}#rss:abc".encode(), f"BTCUSDT#{ms}#rss:abc".encode()])
+
+    def test_sentiment_before_its_article(self):
+        fake = FakeConnection()
+        self.write(fake, ("crypto-sentiment", SENTIMENT))
+        article = fake.data(hbase.ARTICLES_TABLE)[b"rss:abc"]
+        self.assertEqual((article[b"c:topic"], article[b"c:source"]), (b"crypto-news", b"coindesk"))
+        self.write(fake, ("crypto-news", dict(NEWS, event_time="2026-10-16T10:00:00Z")))
+        article = fake.data(hbase.ARTICLES_TABLE)[b"rss:abc"]
+        self.assertEqual(article[b"c:event_time"], b"2026-10-16T09:00:00.000Z")
+        self.assertEqual(article[b"c:title"], b"Bitcoin rallies")
+        self.assertEqual(article[b"s:label"], b"positive")
+        self.assertEqual(len(fake.data(hbase.NEWS_TABLE)), 3)
 
 
 if __name__ == "__main__":

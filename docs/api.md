@@ -1,6 +1,6 @@
 # API CryptoPulse — contrat frontend
 
-API Java 17 / Spring Boot, basée sur les sorties Spark de `origin/main` au commit `2ff9e21`. Les champs Mongo sont ceux d'Ali dans [contracts.md](contracts.md#spark-output-contracts-proposed-v1-ali). Les [besoins de Mohammed](dashboard-api-needs.md) sont pris en charge par les routes ci-dessous.
+Spring Boot et Java 17 lisent directement les tables HBase alimentées par Spark. Voir le [schéma des clés et des colonnes](hbase-only.md#3-the-8-tables).
 
 ## Lancement et configuration
 
@@ -9,17 +9,14 @@ URL locale : **http://localhost:8081**. Le port 8080 reste celui de Spark. CORS 
 Depuis la racine, Docker Desktop démarré :
 
 ```powershell
-# Seulement si .env n'existe pas :
-Copy-Item .env.example .env
-docker compose up --build -d mongo api
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up --build -d api
 Invoke-RestMethod http://localhost:8081/actuator/health
 ```
 
-En Java local, Mongo doit être accessible :
+Pour lancer Java hors Compose, les adresses de ZooKeeper et des serveurs HBase annoncées par le cluster doivent être accessibles depuis la machine. Le client Java partage une connexion ouverte à la première lecture.
 
 ```powershell
-$env:API_MONGO_URI = 'mongodb://localhost:27017/crypto_pulse?serverSelectionTimeoutMS=3000&connectTimeoutMS=3000&socketTimeoutMS=5000'
-$env:MONGO_DATABASE = 'crypto_pulse'
 mvn -f backend/pom.xml spring-boot:run
 ```
 
@@ -28,27 +25,24 @@ Spring Boot lancé via Maven ne charge pas automatiquement `.env`. Exporter les 
 | Variable | Défaut local | Usage |
 |---|---|---|
 | `API_PORT` | `8081` | Port HTTP ; dans Compose, port hôte, conteneur fixé à 8081 |
-| `API_MONGO_URI` | Mongo localhost, délais 3/3/5 s | Dans Compose le nom DNS est `mongo` |
-| `MONGO_DATABASE` | `crypto_pulse` | Prioritaire sur le nom de base dans l'URI |
 | `API_CORS_ORIGINS` | localhost:5173 et localhost:3000 | Origines exactes séparées par virgules |
-| `API_HBASE_ENABLED` | `false` | Active le client HBase et son indicateur de santé |
 | `API_HBASE_ZOOKEEPER_QUORUM` | `zookeeper` | Hôte ou liste d'hôtes ZooKeeper |
 | `API_HBASE_ZOOKEEPER_PORT` | `2181` | Port client ZooKeeper |
 | `API_HBASE_ZOOKEEPER_ZNODE` | `/hbase` | Znode racine configuré par le cluster HBase |
 
-Conserver les délais dans une URI personnalisée. Aucun secret dans Git. API de développement en lecture seule, sans authentification.
+Aucun secret dans Git. API de développement en lecture seule, sans authentification.
 
 ## Contrat commun
 
-Toutes les routes sont des `GET`. Décimaux et scores : **chaînes JSON**, y compris les valeurs issues de doubles Mongo. Compteurs : nombres entiers. Dates : ISO-8601 UTC. `null` reste null (première variation, baseline absente, etc.). Les `_id` Mongo ne sont pas exposés.
+Toutes les routes sont des `GET`. Décimaux et scores : **chaînes JSON**. Compteurs : nombres entiers. Dates : ISO-8601 UTC. `null` reste null (première variation, baseline absente, etc.). Les cellules vides valent `null`, sauf les listes de symboles qui valent `[]`.
 
-**Listes : tableaux JSON simples**, sans enveloppe `data` ou Spring Page. Une collection vide donne `200 []`. Analytics et détail replay enveloppent leurs tableaux comme indiqué ci-dessous.
+**Listes : tableaux JSON simples**, sans enveloppe `data` ou Spring Page. Une liste vide donne `200 []`. Analytics et détail replay enveloppent leurs tableaux comme indiqué ci-dessous.
 
-Pagination : `page=0` par défaut, entre 0 et 10000 ; `limit` entre 1 et 500. Les valeurs par défaut dépendent de la route. Pour charger une période complète, incrémenter `page` en conservant les mêmes filtres jusqu'à recevoir moins de `limit` éléments (ou un tableau vide). Pour le détail replay, continuer jusqu'à ce que **les deux** tableaux contiennent moins de `limit` éléments. Aucun total ni résumé métier n'est calculé.
+Pagination : `page=0` par défaut, entre 0 et 19 ; `limit` entre 1 et 500. Les valeurs par défaut dépendent de la route. Pour charger une période complète, incrémenter `page` en conservant les mêmes filtres jusqu'à recevoir moins de `limit` éléments (ou un tableau vide). Pour le détail replay, continuer jusqu'à ce que **les deux** tableaux contiennent moins de `limit` éléments. Si la page 19 est pleine, réduire la période et relancer la pagination.
 
-Symboles supportés : `BTCUSDT`, `ETHUSDT` (normalisation en majuscules). Paramètres temporels : `from` inclusif, `to` exclusif, date avec fuseau ; `from < to`. Les fenêtres filtrent `window_start`, les alertes/sentiments `event_time`. Tri Mongo **avant** pagination, avec `_id` comme second critère stable.
+Symboles supportés : `BTCUSDT`, `ETHUSDT` (normalisation en majuscules). Paramètres temporels : `from` inclusif, `to` exclusif, date avec fuseau ; `from < to`. Les fenêtres filtrent `window_start`, les alertes/sentiments `event_time`. Les lectures sans symbole fusionnent les scans BTC et ETH par date puis par clé avant pagination. Chaque scan lit au plus `(page + 1) × limit` résultats. Les filtres de type, gravité et label sont appliqués sur le serveur.
 
-Les indicateurs et alertes utilisent **les deux** filtres `run_id` et `mode` : par défaut `run_id=live, mode=live` ; autre `run_id` : `mode=replay`. Les documents sans ces marqueurs ne sont pas assimilés au live. Identifiants de run : 1 à 80 lettres, chiffres, tirets ou underscores. Le sentiment est éditorial global, sans partition replay dans le contrat Spark actuel.
+La clé commence par `run_id#symbole#`. `live` produit `mode=live`, tout autre identifiant donne `mode=replay`. Identifiants de run : 1 à 80 lettres, chiffres, tirets ou underscores. Le sentiment est éditorial global, sans partition replay dans le contrat Spark actuel.
 
 ## Routes
 
@@ -65,7 +59,7 @@ Les indicateurs et alertes utilisent **les deux** filtres `run_id` et `mode` : p
 
 `type` : `VOLUME_SPIKE`, `PRICE_MOVE`, `LARGE_TRADE`. `severity` : `warning`, `critical`. `label` : `positive`, `neutral`, `negative`. `/api/replay/live` est refusé. Un run inconnu donne des tableaux vides, ce qui ne constitue pas un statut de job.
 
-La liste des runs regroupe les documents `mode=replay` d'`indicators` et `alerts`, y compris les runs contenant seulement des alertes. `symbols` est trié ; les compteurs portent sur **tout le run**. `start/end` sont les bornes des résultats stockés (début/fin de fenêtre et heures des alertes), pas nécessairement les bornes demandées au job. Aucun statut terminé/en cours n'est inféré. La requête d'agrégation est limitée à 5 secondes.
+La table `runs` fournit `run_id`, `symbols`, `indicator_count`, `alert_count`, `status` (`running`, `complete`, `failed`), `start` et `end` (`data_start`, `data_end`). La ligne `live` est exclue. Les runs sans début connu apparaissent en dernier.
 
 ## Exemples pour Mohammed
 
@@ -100,15 +94,13 @@ Invoke-RestMethod 'http://localhost:8081/api/alerts?run_id=replay-btc-demo'
 {"event_id":"sentiment:rss:demo","source_event_id":"rss:demo","source_topic":"crypto-news","source":"rss","title":"Bitcoin glisse sous 80 000 $","url":"https://example.org/article","symbols":["BTC"],"trade_symbols":["BTCUSDT"],"label":"positive","score":"0.64","model":"vader","event_time":"2026-10-16T09:00:00Z","processed_at":"2026-10-16T09:01:00Z","stored_at":"2026-10-16T09:02:00Z"}
 ```
 
-`title` et `url` viennent du document source (`news` ou `social_posts` selon `source_topic`), lu par `_id` = `source_event_id` en une requête `$in` par page. Ils valent `null` si la source n'est pas (encore) stockée ; le frontend affiche alors l'éditeur et `source_event_id`. Pas de `summary` analytics : afficher les graphiques et les valeurs Spark. La variation provient de Spark et utilise les **clôtures** ; aucun recalcul dans l'API ou React.
+Le sentiment lit `news_by_symbol` pour la paire ou `ALL`, puis récupère `articles` en une seule lecture groupée par page. Si le contenu manque, afficher `source_event_id`. Pas de `summary` analytics : afficher les graphiques et les valeurs Spark. La variation provient de Spark et utilise les **clôtures** ; aucun recalcul dans l'API ou React.
 
-## History et intégration HBase
+## Historique
 
-Quand le profil Hadoop de l'équipe est disponible, démarrer le cluster et créer les tables `candles` et `trades_history`. L'API doit tourner dans le même réseau Compose que ZooKeeper et les serveurs HBase. Ajouter `API_HBASE_ENABLED=true` à `.env`, puis reconstruire le service `api`.
+`trades` contient les archives et le flux direct. Le filtre sur `t:source` exclut `demo-burst` avant la limite. Les bougies proviennent de `candles`.
 
 ```powershell
-docker compose --profile hadoop up -d
-docker compose --profile hadoop up --build -d api
 Invoke-RestMethod 'http://localhost:8081/actuator/health/hbase'
 Invoke-RestMethod 'http://localhost:8081/api/history/candles?symbol=BTCUSDT&interval=1h&from=2026-07-01T00:00:00Z&to=2026-07-04T00:00:00Z'
 Invoke-RestMethod 'http://localhost:8081/api/history/trades?symbol=BTCUSDT&from=2026-07-01T13:00:00Z&to=2026-07-01T14:00:00Z&limit=50'
@@ -128,44 +120,36 @@ Exemple de trade.
 {"row_key":"BTCUSDT#1782910800064#003651234567","event_id":"binance:BTCUSDT:3651234567","symbol":"BTCUSDT","trade_id":3651234567,"trade_time":"2026-07-01T13:00:00.064Z","price":"67012.40","quantity":"0.00976","quote_volume":"654.04","is_buyer_maker":false}
 ```
 
-Une colonne d'alerte absente vaut `0`. Les autres colonnes absentes valent `null`, notamment les prix d'une bougie quotidienne si MapReduce a chargé le volume et que Spark n'a pas encore renseigné les prix. Les trades historiques et les bougies complètes sont alimentés par les jobs Spark. Une plage sans résultat donne `200 []`. HBase désactivé ou indisponible donne `503 DATA_UNAVAILABLE` pour les lectures qui nécessitent le cluster.
+Une colonne d'alerte absente vaut `0`. Les autres colonnes absentes valent `null`, notamment les prix d'une bougie quotidienne si MapReduce a chargé le volume et que Spark n'a pas encore renseigné les prix. Les trades historiques et les bougies complètes sont alimentés par les jobs Spark. Une plage sans résultat donne `200 []`. HBase indisponible donne `503 DATA_UNAVAILABLE` pour les lectures qui nécessitent le cluster.
 
 ## Erreurs, santé et OpenAPI
 
-`400 INVALID_ARGUMENT` : filtre invalide/manquant ; `503 DATA_UNAVAILABLE` : Mongo indisponible ; `500 INTERNAL_ERROR` : document illisible ; routes inconnues 404, méthode non supportée 405. Exemple :
+`400 INVALID_ARGUMENT` : filtre invalide/manquant ; `503 DATA_UNAVAILABLE` : HBase indisponible ; `500 INTERNAL_ERROR` : document illisible ; routes inconnues 404, méthode non supportée 405. Exemple :
 
 ```json
 {"code":"INVALID_ARGUMENT","message":"Unknown symbol: XYZ","timestamp":"2026-10-24T12:00:00Z"}
 ```
 
-Les réponses d'erreur omettent les URI, identifiants de connexion et traces Java. `/actuator/health` contrôle Mongo et, si activé, la disponibilité des tables HBase. `/actuator/health/hbase` expose le contrôle HBase, `/actuator/health/readiness` la disponibilité de l'API live et de Mongo, et `/actuator/health/liveness` l'état du processus. Le contrat OpenAPI est à `/v3/api-docs` et Swagger à `/swagger-ui.html`.
+Les erreurs masquent les informations de connexion. La readiness vérifie les sept tables lues par l'API. Une table vide reste disponible. La liveness vérifie le processus indépendamment du cluster. Swagger est à `/swagger-ui.html`, OpenAPI à `/v3/api-docs`.
 
-## Démo et tests
-
-Seed idempotent, uniquement dans `crypto_pulse_demo`, avec live, replay et sentiment conformes aux champs Spark :
-
-```powershell
-docker compose up -d mongo
-Get-Content -Raw scripts/api-demo.js | docker compose exec -T mongo mongosh --quiet
-$env:MONGO_DATABASE = 'crypto_pulse_demo'
-docker compose up --build -d api
-```
-
-Retour réel : `$env:MONGO_DATABASE = 'crypto_pulse'`, puis `docker compose up -d api`.
+## Vérification
 
 ```powershell
 mvn -f backend/pom.xml verify
-# Pour les tests réels Mongo, dans une base jetable cryptopulse_api_test_<UUID> :
-$env:API_TEST_MONGO_URI = 'mongodb://localhost:27017/?serverSelectionTimeoutMS=3000'
-mvn -f backend/pom.xml verify
-Remove-Item Env:API_TEST_MONGO_URI
+docker compose config --quiet
+Invoke-RestMethod http://localhost:8081/actuator/health/readiness
+python scripts/check_hbase_api.py --run replay-btc-demo --day 2026-07-01
 ```
 
-Les anciens champs `session_id`, `price_min/price_avg/price_last` et types minuscules ne sont plus le contrat de cette API. Régénérer les anciennes fixtures. L'exécution Spark reste extérieure à l'API : aucun POST de lancement replay.
+Les tests Maven utilisent des lignes HBase en mémoire et simulent une panne de connexion. Le script interroge les huit routes en lecture seule et exige des données pour chacune. Il nécessite un cluster alimenté par les jobs HBase, un replay terminé pour le symbole et des bougies et transactions pour la journée UTC choisie. Adapter `--symbol`, `--day`, `--run` et `--base` selon la machine.
 
-Le contrat et les tests locaux ne remplacent pas une validation du flux réel Spark → Mongo → API → React.
+Pour la vérification dans React, depuis `dashboard/`, avec les dépendances installées, lancer dans PowerShell :
 
-Validation du 24 octobre 2026 : compilation et packaging réussis, 36 tests réussis (routes, contrats JSON, requêtes, filtres, erreurs, CORS, Swagger et santé). Trois tests d'intégration Mongo sont disponibles mais ignorés faute de MongoDB accessible ; Docker Engine n'est pas démarré. Aucun test de bout en bout avec React n'est annoncé comme exécuté.
+```powershell
+$env:VITE_USE_MOCKS = 'false'
+$env:VITE_API_URL = 'http://localhost:8081'
+npm run dev
+```
 
-Branche locale préparée : `feature/api-dashboard-contract`, basée sur `main` (`2ff9e21`). La configuration Compose combinant Spark et API est valide. La découverte globale des tests Python après récupération de `main` exécute les tests d'ingestion (9 réussis, 5 Mongo ignorés), mais échoue à importer les trois modules de tests Spark parce que `pyspark` n'est pas installé sur l'hôte. Voir [spark-operations.md](spark-operations.md) pour l'environnement Spark prévu. Ce contrôle ne constitue pas une validation de la partie Spark.
+Vérifier le prix de la page d'accueil, les fenêtres Live, le filtrage des alertes, le sentiment, le graphique Analytics, le statut et le détail du replay. Dans History, sélectionner une bougie de la période chargée et vérifier ses transactions. Une réponse vide est normale tant que Spark n'a pas rempli la table.
 

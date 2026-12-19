@@ -26,7 +26,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 class HistoryRepository {
     private static final TableName CANDLES = TableName.valueOf("candles");
-    private static final TableName TRADES = TableName.valueOf("trades_history");
+    private static final TableName TRADES = TableName.valueOf("trades");
     private final ObjectProvider<Connection> connections;
 
     HistoryRepository(ObjectProvider<Connection> connections) {
@@ -57,6 +57,9 @@ class HistoryRepository {
     List<Trade> trades(String symbol, Instant from, Instant to, int limit) {
         Scan scan = range(tradeBound(symbol, from), tradeBound(symbol, to))
                 .addFamily(Bytes.toBytes("t"))
+                .setFilter(new org.apache.hadoop.hbase.filter.SingleColumnValueFilter(
+                        Bytes.toBytes("t"), Bytes.toBytes("source"),
+                        org.apache.hadoop.hbase.CompareOperator.NOT_EQUAL, Bytes.toBytes("demo-burst")))
                 .setLimit(limit);
         return read(TRADES, scan, row -> {
             String key = Bytes.toString(row.getRow());
@@ -71,7 +74,10 @@ class HistoryRepository {
 
     boolean tablesAvailable() throws IOException {
         try (Admin admin = connection().getAdmin()) {
-            return admin.isTableAvailable(CANDLES) && admin.isTableAvailable(TRADES);
+            for (String name : List.of("candles", "trades", "indicators", "alerts", "news_by_symbol", "articles", "runs")) {
+                if (!admin.isTableAvailable(TableName.valueOf(name))) return false;
+            }
+            return true;
         }
     }
 
@@ -89,7 +95,11 @@ class HistoryRepository {
         try (Table table = connection().getTable(name); ResultScanner rows = table.getScanner(scan)) {
             List<T> results = new ArrayList<>();
             for (Result row = rows.next(); row != null; row = rows.next()) {
-                results.add(decode.apply(row));
+                try {
+                    results.add(decode.apply(row));
+                } catch (RuntimeException malformed) {
+                    throw new IllegalStateException("Invalid history row", malformed);
+                }
             }
             return results;
         } catch (IOException e) {
@@ -107,8 +117,9 @@ class HistoryRepository {
         return String.format(Locale.ROOT, "%s#%013d#", symbol, millis);
     }
 
-    private static String value(Result row, String family, String column) {
-        return Bytes.toString(row.getValue(Bytes.toBytes(family), Bytes.toBytes(column)));
+    static String value(Result row, String family, String column) {
+        byte[] bytes = row.getValue(Bytes.toBytes(family), Bytes.toBytes(column));
+        return bytes == null || bytes.length == 0 ? null : Bytes.toString(bytes);
     }
 
     private static Long count(Result row, String family, String column) {

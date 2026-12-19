@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# One-shot setup of the `hadoop` profile (docs/hadoop-hbase.md sections 4 and 5).
-# Creates the HDFS folders and the HBase tables. Idempotent: a second run changes nothing.
+# One-shot setup of HDFS and HBase, started by every `docker compose up`.
+# Creates the HDFS folders (docs/hadoop-hbase.md section 4) and the HBase tables (tables.rb). Idempotent: a second run changes nothing.
 set -euo pipefail
 
 ROOT=/cryptopulse
+TABLES='trades|indicators|candles|alerts|articles|news_by_symbol|runs|rejected'
 FOLDERS=(
   "$ROOT/raw/trades" "$ROOT/raw/news" "$ROOT/raw/social" "$ROOT/raw/sentiment"
   "$ROOT/history/archives" "$ROOT/history/csv" "$ROOT/history/trades"
@@ -33,7 +34,7 @@ echo "Creating HBase tables (waits for the HBase master)"
 for attempt in $(seq 1 30); do
   # The HBase shell echoes the script it runs: print only its result lines, or everything on error.
   if hbase shell -n /opt/cryptopulse/init/tables.rb >/tmp/tables.log 2>&1; then
-    grep -E '^(trades_history|candles): ' /tmp/tables.log | sed 's/^/  /'
+    grep -E "^($TABLES): " /tmp/tables.log | sed 's/^/  /'
     echo "hadoop-init finished"
     exit 0
   fi
