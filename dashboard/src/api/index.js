@@ -25,7 +25,7 @@ export { API_URL };
 
 const real = {
   // /actuator/health is outside the API's CORS mapping (/api/**), so the smallest live read
-  // serves as the check: it answers 503 DATA_UNAVAILABLE when MongoDB is down.
+  // serves as the check: it answers 503 DATA_UNAVAILABLE when the database is down.
   health: (o) => request("/api/live", { limit: 1 }, o).then(() => ({ status: "UP" })),
   live: (p, o) => request("/api/live", p, o).then(asList),
   alerts: (p, o) => request("/api/alerts", p, o).then(asList),
@@ -74,7 +74,7 @@ export const api = {
   replay: (runId, params, o) => src.replay(runId, params, o),
   /** HBase `candles` rows of a symbol: { row_key, period_start, open…close, volumes, alerts }, oldest first. */
   historyCandles: ({ symbol, interval, from, to }, o) => src.historyCandles({ symbol, interval, from, to }, o),
-  /** HBase `trades_history` rows of a symbol between two instants, oldest first, limit ≤ 500. */
+  /** HBase `trades` rows of a symbol between two instants, oldest first, limit ≤ 500. */
   historyTrades: ({ symbol, from, to, limit = 50 }, o) => src.historyTrades({ symbol, from, to, limit }, o),
 };
 

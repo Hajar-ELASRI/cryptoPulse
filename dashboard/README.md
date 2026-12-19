@@ -1,6 +1,6 @@
 # CryptoPulse dashboard (Mohammed)
 
-React (Vite) front end of the project: a **landing page** (`/`) that presents CryptoPulse with the live price, and the **dashboard** (`/app/...`) with six views: **Live, Alerts, Sentiment, Analytics, Replay, History**. It only reads Mossab's API. It never connects to MongoDB, Kafka, HDFS or HBase and never recalculates indicators or alerts.
+React (Vite) front end of the project: a **landing page** (`/`) that presents CryptoPulse with the live price, and the **dashboard** (`/app/...`) with six views: **Live, Alerts, Sentiment, Analytics, Replay, History**. It only reads Mossab's API. It never connects to Kafka, HDFS or HBase and never recalculates indicators or alerts.
 
 ## Run
 
@@ -55,6 +55,5 @@ See `design-system/cryptopulse/MASTER.md`. Two themes, "night" (graphite, periwi
 
 ## Not done yet
 
-- Real API integration (waits for Mossab's routes, brief task 8).
-- History on the real API: the client already calls `/api/history/candles` and `/api/history/trades` (PR #15, same shape as `docs/dashboard-api-needs.md` §6). Still to test against a live HBase: set `VITE_USE_MOCKS=false` in `.env.local`, run the API with `API_HBASE_ENABLED=true`, open `/app/history?symbol=BTCUSDT`.
+- Move to HBase only ([docs/hbase-only.md](../docs/hbase-only.md)): the page texts already name the HBase tables, but the live pages still read what Mossab's API serves until Ali's and Mossab's changes are merged. The replay `status` badge appears once `/api/replay/runs` returns it.
 - SSE (polling every 30 s is used instead).

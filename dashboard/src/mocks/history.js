@@ -1,6 +1,6 @@
 // DEMO ONLY: stands in for Mossab's /api/history routes (docs/hadoop-hbase.md §5, §8) until they
 // exist. Rows have the shape the dashboard expects from the HBase tables `candles` and
-// `trades_history` (docs/dashboard-api-needs.md, "History"). Values are synthetic but seeded, so
+// `trades` (docs/dashboard-api-needs.md, "History"). Values are synthetic but seeded, so
 // the demo is the same every time. One month (July 2026, UTC) is generated, as in the plan.
 
 const MONTH_START = Date.UTC(2026, 6, 1);

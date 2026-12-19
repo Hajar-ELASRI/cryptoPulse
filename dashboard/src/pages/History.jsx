@@ -38,7 +38,7 @@ function Trades({ symbol, candle }) {
       <div className="card-head">
         <h2 id="hi-trades">First {TRADES_LIMIT} trades · {f.candlePeriod(candle, tz)} {f.tzLabel(tz)}</h2>
       </div>
-      {candle && <Scan table="trades_history" start={`${symbol}#${tradeStamp(from)}`} stop={`${symbol}#${tradeStamp(to)}`} />}
+      {candle && <Scan table="trades" start={`${symbol}#${tradeStamp(from)}`} stop={`${symbol}#${tradeStamp(to)}`} />}
       <Async q={q} height={240} empty={<Empty title="No trades stored for this period">The history load may not cover it yet.</Empty>}>
         {(rows) => (
           <div className="table-wrap trades-wrap">

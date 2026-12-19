@@ -1,6 +1,6 @@
 # Dashboard data needs (Mohammed → Mossab)
 
-What the React dashboard needs from the API, screen by screen. This is a **request**, not a decision: Mossab owns the API, routes and final JSON. It follows Mossab's brief (`docs/team/mossab.md`) and Ali's MongoDB contract (`docs/contracts.md`, "Spark output contracts"). Field names below are Ali's names on purpose, so the API can pass them through without renaming.
+What the React dashboard needs from the API, screen by screen. This is a **request**, not a decision: Mossab owns the API, routes and final JSON. It follows Mossab's brief (`docs/team/mossab.md`) and Ali's output contract (`docs/contracts.md`, "Spark output contracts"). Field names below are Ali's names on purpose, so the API can pass them through without renaming.
 
 Until the API is ready, the dashboard runs on mock files with exactly these shapes (`dashboard/src/mocks/`). When a real route differs, tell me and I change the dashboard; only `dashboard/src/api.js` should need to change.
 
@@ -9,11 +9,11 @@ Until the API is ready, the dashboard runs on mock files with exactly these shap
 - Base URL configurable on my side (`VITE_API_URL`). Please confirm the port: Spark UI already uses `8080` in `docker-compose.yml`.
 - CORS allowed for the dashboard in development: `http://localhost:5173`.
 - Timestamps: ISO 8601 UTC strings, e.g. `2026-10-24T10:15:00Z`.
-- Decimals (`Decimal128` in Mongo): either JSON numbers or strings is fine; the dashboard accepts both. Please say which one you choose (Ali's open question 4).
+- Decimals (stored as text in HBase): either JSON numbers or strings is fine; the dashboard accepts both. Please say which one you choose (Ali's open question 4).
 - Lists: a plain JSON array is enough. If you paginate, Spring's `Page` (`content`, `totalElements`, …) also works.
 - Live by default: routes return `mode: "live"` data unless a replay `run_id` is asked (Ali's live/replay rule).
 - Errors: a non-2xx status with a JSON body that has a readable `message`, e.g. `{"status":400,"error":"Bad Request","message":"Unknown symbol: XYZ"}`. No stack traces.
-- Empty collection → `200` with `[]`, not an error: the dashboard shows an "empty" state.
+- No matching row → `200` with `[]`, not an error: the dashboard shows an "empty" state.
 - Health: `GET /api/health` (or Spring Actuator `/actuator/health`) so the dashboard can show "API online/offline".
 
 Symbols in use: `BTCUSDT`, `ETHUSDT`.

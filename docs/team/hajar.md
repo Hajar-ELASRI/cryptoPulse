@@ -11,16 +11,16 @@ Fournir aux autres membres un environnement reproductible, des événements Kafk
 ## À lire avant de coder
 
 - [`Contexte général`](../project-context.md)
-- [`Contrats Kafka et MongoDB`](../contracts.md)
+- [`Contrats Kafka et stockage`](../contracts.md)
 - [`README du dépôt`](../../README.md)
 
 ## Base déjà présente
 
-La branche actuelle comprend Docker Compose (Kafka, MongoDB, Spark), topics, collecteur Binance, collecteurs RSS et Reddit, chargeur historique Binance, service de sentiment, contrat initial et vérifications unitaires de normalisation. L'infrastructure et les flux réels Binance/RSS/sentiment ont été validés le 22 octobre 2026. Les futurs jobs Spark et l'application restent à intégrer; voir le [rapport](../validation-ingestion.md).
+La branche actuelle comprend Docker Compose (Kafka, base de données, Spark), topics, collecteur Binance, collecteurs RSS et Reddit, chargeur historique Binance, service de sentiment, contrat initial et vérifications unitaires de normalisation. L'infrastructure et les flux réels Binance/RSS/sentiment ont été validés le 22 octobre 2026. Les futurs jobs Spark et l'application restent à intégrer; voir le [rapport](../validation-ingestion.md).
 
 ## Avancement au 22 octobre 2026
 
-- Infrastructure démarrée et contrôlée : Kafka, MongoDB et worker Spark enregistré.
+- Infrastructure démarrée et contrôlée : Kafka, base de données et worker Spark enregistré.
 - Correctif des droits du volume Kafka au premier lancement intégré.
 - Commande de contrôle reproductible ajoutée : `docker compose --profile verify run --build --rm ingestion-check`.
 - Messages réels Binance, RSS et sentiment vérifiés face au contrat.
@@ -31,8 +31,8 @@ La branche actuelle comprend Docker Compose (Kafka, MongoDB, Spark), topics, col
 
 ## Suite au 23 octobre 2026
 
-- Chargeur renforcé pour reprendre les fichiers partiels HTTP et les lots déjà validés dans MongoDB; contrôle de cohérence des checkpoints et réserve de stockage intégrés.
-- 14 tests réussis avec MongoDB, dont les scénarios d'interruption et de reprise.
+- Chargeur renforcé pour reprendre les fichiers partiels HTTP et les lots déjà validés en base; contrôle de cohérence des checkpoints et réserve de stockage intégrés.
+- 14 tests réussis avec la base, dont les scénarios d'interruption et de reprise.
 - Préparation des archives BTCUSDT/ETHUSDT de juillet à septembre 2026 et import long lancé dans `cryptopulse-history-btc-eth`.
 - Le démarrage du processus ne signifie pas que les six archives sont importées. Le rapport de statut doit annoncer six archives `complete` avant de cocher ce livrable.
 
@@ -55,7 +55,7 @@ La demande d'accès à l'API Reddit a été envoyée et Reddit Support en a conf
 ## Handoff / dépendances
 
 - Ali a besoin de topics alimentés et d'exemples JSON conformes; partager payloads réels et comportements de redémarrage.
-- Mossab a besoin du nom de base Mongo, du réseau/URL interne et des commandes de lancement.
+- Mossab a besoin des noms des tables HBase, du réseau/URL interne et des commandes de lancement.
 - Mohammed a besoin d'un environnement local stable et d'un plan de secours/mock si les sources externes sont indisponibles.
 - Les contrats sont partagés; changements annoncés et documentés avant intégration.
 

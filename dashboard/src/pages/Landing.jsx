@@ -8,7 +8,7 @@ import { NAV } from "../lib/nav";
 import { useTz } from "../lib/settings";
 import { useApi } from "../lib/useApi";
 
-// Two paths over the same events (a Lambda architecture, docs/hadoop-hbase.md §1).
+// Two paths over the same events (a Lambda architecture, docs/hbase-only.md §1).
 const FLOW = [
   {
     id: "live",
@@ -18,7 +18,7 @@ const FLOW = [
       { title: "Collect", text: "Binance trades, crypto news feeds and Reddit posts" },
       { title: "Stream", text: "Kafka topics carry every event as it arrives" },
       { title: "Compute", text: "Spark builds one-minute indicators, alerts and sentiment" },
-      { title: "Store", text: "MongoDB keeps live and replay results apart" },
+      { title: "Store", text: "HBase keeps the results, live and replay apart" },
       { title: "Serve", text: "A Spring Boot API exposes the results" },
       { title: "Show", text: "This dashboard, refreshed every 30 seconds" },
     ],
@@ -31,7 +31,7 @@ const FLOW = [
       { title: "Keep", text: "HDFS stores every raw Kafka event and the Binance monthly archives, never edited" },
       { title: "Count", text: "MapReduce on YARN adds up the daily volume and trade count from the archives" },
       { title: "Aggregate", text: "Spark batch jobs build hourly and daily candles from the HDFS trades" },
-      { title: "Index", text: "HBase holds trades_history and candles, keyed by symbol then time" },
+      { title: "Index", text: "HBase holds trades and candles, keyed by symbol then time" },
       { title: "Serve", text: "The API scans one row-key range per request" },
       { title: "Show", text: "The History page, a month at a time" },
     ],
@@ -41,7 +41,7 @@ const FLOW = [
 const TEAM = [
   { name: "Hajar", role: "Data collection and infrastructure", text: "Collectors feeding Kafka, and the HDFS and HBase cluster" },
   { name: "Ali", role: "Spark processing", text: "Indicators, alerts and replay, the HDFS raw sink and the candles" },
-  { name: "Mossab", role: "REST API and MapReduce", text: "Spring Boot routes over MongoDB and HBase, the daily volume job" },
+  { name: "Mossab", role: "REST API and MapReduce", text: "Spring Boot routes over HBase, the daily volume job" },
   { name: "Mohammed", role: "Dashboard and demo", text: "This interface and the demo scenario" },
 ];
 

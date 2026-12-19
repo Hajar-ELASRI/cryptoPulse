@@ -17,7 +17,7 @@ export default function Live() {
 
   return (
     <>
-      <PageHead title="Live market" description="Per-minute indicators computed by Spark from Binance trades (collection indicators, mode live).">
+      <PageHead title="Live market" description="Per-minute indicators computed by Spark from Binance trades (HBase table indicators, run live).">
         <SymbolPicker value={symbol} onChange={setSymbol} />
       </PageHead>
       <LastUpdated q={live} refreshMs={REFRESH_MS} />
