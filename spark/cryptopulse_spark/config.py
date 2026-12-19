@@ -19,8 +19,6 @@ def _csv(value: str) -> list[str]:
 @dataclass(frozen=True)
 class Settings:
     kafka_bootstrap: str
-    mongo_uri: str
-    mongo_database: str
     symbols: list[str]
     checkpoint_dir: str
     watermark: str
@@ -39,8 +37,6 @@ class Settings:
     def from_env(cls) -> "Settings":
         return cls(
             kafka_bootstrap=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:19092"),
-            mongo_uri=os.getenv("MONGO_URI", "mongodb://mongo:27017"),
-            mongo_database=os.getenv("MONGO_DATABASE", "crypto_pulse"),
             symbols=_csv(os.getenv("BINANCE_SYMBOLS", "btcusdt,ethusdt")),
             checkpoint_dir=os.getenv("SPARK_CHECKPOINT_DIR", "/opt/spark/checkpoints"),
             watermark=os.getenv("SILVER_WATERMARK", "10 minutes"),

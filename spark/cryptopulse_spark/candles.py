@@ -1,4 +1,4 @@
-"""Hourly and daily candles for HBase `candles` (docs/hadoop-hbase.md section 5).
+"""Hourly and daily candles for HBase `candles` (docs/hbase-only.md section 3, docs/hadoop-hbase.md section 5).
 
 Candles are computed from the trades kept in HDFS, the source of truth:
 
@@ -6,8 +6,9 @@ Candles are computed from the trades kept in HDFS, the source of truth:
 - `raw/trades` Parquet (live Kafka messages, `raw.py`), parsed with the same Silver rules.
 
 Both give trades with the same `event_id` (`binance:SYM:trade_id`), so a trade present in both
-is counted once. Alert counts come from MongoDB `alerts` of the live run, grouped by the minute
-the alert is about (`window_start`).
+is counted once. Synthetic trades (`source = demo-burst`, only in the live messages) are left out.
+Alert counts come from the HBase `alerts` of the live run, grouped by the minute the alert is
+about (`window_start`).
 
 Row key `SYM#1h#yyyyMMddHH` or `SYM#1d#yyyyMMdd`. Columns written here:
   p:open, p:high, p:low, p:close          every row
@@ -86,6 +87,7 @@ def raw_source(spark, root: str, symbols: list[str], start: datetime, end: datet
            (F.col("date") <= (end - timedelta(microseconds=1)).strftime("%Y-%m-%d"))
     stored = stored.filter(days & F.col("symbol").isin(symbols))
     trades = silver.silver_trades(silver.parse_trades(raw.as_kafka(stored), symbols))
+    trades = trades.filter(F.col("source") != hbase.SYNTHETIC_SOURCE)
     return _in_range(trades, start, end).select(*TRADE_COLUMNS)
 
 

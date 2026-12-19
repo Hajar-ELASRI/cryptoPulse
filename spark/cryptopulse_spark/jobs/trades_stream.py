@@ -1,4 +1,4 @@
-"""Silver trades job: Kafka `crypto-trades` -> MongoDB `trades` / `trades_rejected`.
+"""Silver trades job: Kafka `crypto-trades` -> HBase `trades` / `rejected`, then large-trade `alerts`.
 
 Run `--once` to drain what is currently in Kafka and stop (useful for checks and demos).
 """
@@ -11,8 +11,8 @@ from datetime import datetime
 
 from pyspark.sql import SparkSession
 
-from cryptopulse_spark import gold, mongo_sink, silver
-from cryptopulse_spark.config import Settings
+from cryptopulse_spark import gold, hbase_sink, silver
+from cryptopulse_spark.config import Settings, use_utc
 
 LOG = logging.getLogger("trades_stream")
 
@@ -31,10 +31,11 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
+    use_utc()
     settings = Settings.from_env()
     params = gold.AlertParams.from_env()
     spark = build_session()
-    database = mongo_sink.connect(settings.mongo_uri, settings.mongo_database)
+    hbase_sink.write_live_run(settings, params)
 
     raw = (
         spark.readStream.format("kafka")
@@ -49,11 +50,15 @@ def main() -> None:
 
     def write_batch(batch, batch_id: int) -> None:
         started = time.monotonic()
-        trades = silver.silver_trades(batch)
-        valid, rejected = mongo_sink.write_silver_batch(database, trades, silver.rejected_trades(batch))
-        large = mongo_sink.write_large_trade_alerts(
-            database, gold.large_trade_alerts(trades, params), "live", "live", datetime.utcnow())
-        LOG.info("batch %s: %s trades upserted, %s rejected, %s large-trade alerts, %.1fs",
+        trades = silver.silver_trades(batch).cache()
+        try:
+            # Trades first: a large-trade alert points to its row in `trades`.
+            valid, rejected = hbase_sink.write_silver_batch(settings, trades, silver.rejected_trades(batch))
+            large = hbase_sink.write_large_trade_alerts(
+                settings, gold.large_trade_alerts(trades, params), "live", datetime.utcnow())
+        finally:
+            trades.unpersist()
+        LOG.info("batch %s: %s trades written, %s rejected, %s large-trade alerts, %.1fs",
                  batch_id, valid, rejected, large, time.monotonic() - started)
 
     writer = (

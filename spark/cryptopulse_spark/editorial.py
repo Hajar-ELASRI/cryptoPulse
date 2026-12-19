@@ -1,7 +1,8 @@
-"""News, social posts and sentiment: parse, validate and shape for MongoDB.
+"""News, social posts and sentiment: parse, validate and type them for HBase.
 
 The three topics share one stream. Messages are validated on `event_id` and
 `event_time`, deduplicated with `silver.deduplicate`, then typed per topic.
+`hbase_sink.write_editorial_batch` stores them in `articles` and `news_by_symbol`.
 """
 
 from pyspark.sql import DataFrame, functions as F, types as T
@@ -14,14 +15,14 @@ BASE_SCHEMA = T.StructType([
 STRING, LONG, DOUBLE = T.StringType(), T.LongType(), T.DoubleType()
 
 TOPICS = {
-    # topic: (collection, schema fields, timestamp fields)
-    "crypto-news": ("news", {
+    # topic: (schema fields, timestamp fields)
+    "crypto-news": ({
         "source": STRING, "title": STRING, "summary": STRING, "url": STRING,
         "published_at": STRING, "ingested_at": STRING}, ["published_at", "ingested_at"]),
-    "crypto-social": ("social_posts", {
+    "crypto-social": ({
         "source": STRING, "subreddit": STRING, "title": STRING, "text": STRING, "url": STRING,
         "score": LONG, "num_comments": LONG, "ingested_at": STRING}, ["ingested_at"]),
-    "crypto-sentiment": ("sentiment", {
+    "crypto-sentiment": ({
         "source_event_id": STRING, "source_topic": STRING, "source": STRING,
         "symbols": T.ArrayType(STRING), "label": STRING, "score": DOUBLE, "model": STRING,
         "processed_at": STRING}, ["processed_at"]),
@@ -52,7 +53,7 @@ def parse_editorial(raw: DataFrame) -> DataFrame:
 
 def typed(parsed: DataFrame, topic: str) -> DataFrame:
     """Typed documents of one topic from valid rows; invalid payloads are dropped by the caller."""
-    _, fields, timestamps = TOPICS[topic]
+    fields, timestamps = TOPICS[topic]
     schema = T.StructType([T.StructField(name, kind) for name, kind in fields.items()])
     rows = (parsed.filter((F.col("topic") == topic) & F.col("reason").isNull())
             .withColumn("json", F.from_json("raw", schema))

@@ -99,7 +99,7 @@ def _severity(ratio: Column, threshold: float) -> Column:
 
 
 ALERT_COLUMNS = ["type", "severity", "symbol", "event_time", "window_start", "observed_value",
-                 "threshold", "baseline", "unit", "reason", "ref_event_id"]
+                 "threshold", "baseline", "unit", "reason", "ref_event_id", "trade_id"]
 
 
 def window_alerts(context: DataFrame, params: AlertParams) -> DataFrame:
@@ -120,6 +120,7 @@ def window_alerts(context: DataFrame, params: AlertParams) -> DataFrame:
             F.lit(params.lookback_minutes), F.col("baseline_quote_volume").cast("double"),
             _unit(F.col("symbol")), F.lit(params.volume_spike_factor)).alias("reason"),
         F.lit(None).cast("string").alias("ref_event_id"),
+        F.lit(None).cast("long").alias("trade_id"),
     )
     # After an outage the previous window can be hours old; that is not a one-minute move.
     recent = (F.col("window_start").cast("long") - F.col("prev_window_start").cast("long")) <= params.max_gap_minutes * 60
@@ -138,12 +139,14 @@ def window_alerts(context: DataFrame, params: AlertParams) -> DataFrame:
             F.col("change_pct"), F.col("prev_close_price").cast("string"),
             F.col("close_price").cast("string"), F.lit(params.price_move_pct)).alias("reason"),
         F.lit(None).cast("string").alias("ref_event_id"),
+        F.lit(None).cast("long").alias("trade_id"),
     )
     return spike.unionByName(move)
 
 
 def large_trade_alerts(trades: DataFrame, params: AlertParams) -> DataFrame:
-    """LARGE_TRADE alerts from Silver-shaped trades (needs `event_id`)."""
+    """LARGE_TRADE alerts from Silver-shaped trades (needs `event_id` and `trade_id`, which go into
+    the HBase alert key and its `ref_trade`)."""
     return trades.filter(F.col("quote_volume") >= params.large_trade_quote).select(
         F.lit("LARGE_TRADE").alias("type"),
         _severity(F.col("quote_volume").cast("double"), params.large_trade_quote).alias("severity"),
@@ -160,4 +163,5 @@ def large_trade_alerts(trades: DataFrame, params: AlertParams) -> DataFrame:
             F.col("quantity").cast("string"), F.col("price").cast("string"),
             F.lit(params.large_trade_quote)).alias("reason"),
         F.col("event_id").alias("ref_event_id"),
+        "trade_id",
     )

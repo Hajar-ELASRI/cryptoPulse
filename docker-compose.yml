@@ -269,11 +269,6 @@ services:
     restart: "no"
     volumes:
       - ./tests:/opt/cryptopulse/tests:ro
-    environment:
-      MONGO_TEST_URI: mongodb://mongo:27017
-    depends_on:
-      mongo:
-        condition: service_healthy
     command: ["python3", "-m", "unittest", "discover", "-s", "tests/spark", "-t", ".", "-v"]
 
   binance-collector:
