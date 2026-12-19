@@ -1,8 +1,6 @@
 package com.cryptopulse.api;
 
 import java.time.Instant;
-import org.springframework.dao.DataAccessException;
-import com.mongodb.MongoException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -23,7 +21,7 @@ class ApiExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", message);
     }
 
-    @ExceptionHandler({DataAccessException.class, MongoException.class})
+    @ExceptionHandler(MarketRepository.Unavailable.class)
     ResponseEntity<ApiModels.Error> unavailable(Exception e) {
         return error(HttpStatus.SERVICE_UNAVAILABLE, "DATA_UNAVAILABLE", "Market data is temporarily unavailable");
     }

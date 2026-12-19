@@ -35,7 +35,7 @@ class MarketController {
     }
 
     @GetMapping("/sentiment")
-    @Operation(summary = "Filter by trade_symbols; source_event_id is the source fallback")
+    @Operation(summary = "Read indexed sentiment and its source article")
     List<Sentiment> sentiment(@RequestParam(required = false) String symbol,
         @RequestParam(required = false) String from, @RequestParam(required = false) String to,
         @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int limit,
@@ -44,7 +44,7 @@ class MarketController {
     }
 
     @GetMapping("/replay/runs")
-    @Operation(summary = "Runs with replay results, including alert-only runs; counts do not imply completion")
+    @Operation(summary = "Replay status and counters, newest data start first")
     List<Run> runs(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "100") int limit) {
         filter(null, null, null, page, limit, null, true);
         return service.runs(page, limit);

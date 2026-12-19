@@ -8,7 +8,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "spring.data.mongodb.uri=mongodb://localhost:1/?serverSelectionTimeoutMS=100&connectTimeoutMS=100")
+@SpringBootTest(properties = {"api.history.zookeeper-quorum=127.0.0.1", "api.history.zookeeper-port=1"})
 @AutoConfigureMockMvc
 class ApplicationSmokeTest {
     @Autowired MockMvc mvc;
@@ -38,7 +38,7 @@ class ApplicationSmokeTest {
     }
 
     @Test
-    void disabledHbaseReturnsUnavailableWithoutAffectingLiveness() throws Exception {
+    void unreachableHbaseReturnsUnavailableWithoutAffectingLiveness() throws Exception {
         mvc.perform(get("/api/history/trades")
                         .param("symbol", "BTCUSDT").param("from", "2026-07-01T13:00:00Z")
                         .param("to", "2026-07-01T14:00:00Z"))
