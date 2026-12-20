@@ -1,6 +1,6 @@
 # API CryptoPulse — contrat frontend
 
-Spring Boot et Java 17 lisent directement les tables HBase alimentées par Spark. Voir le [schéma des clés et des colonnes](hbase-only.md#3-the-8-tables).
+Spring Boot et Java 17 lisent directement les tables HBase alimentées par Spark. Voir le [schéma des clés et des colonnes](contracts.md#storage-design).
 
 ## Lancement et configuration
 

@@ -1,4 +1,4 @@
-"""Idempotent HBase writes for the live jobs and replay (docs/hbase-only.md sections 3 to 5).
+"""Idempotent HBase writes for the live jobs and replay (docs/contracts.md).
 
 Micro-batches are collected on the driver (they are bounded by maxOffsetsPerTrigger) and put
 under row keys built only from the data, so a retried batch writes the same rows again.
@@ -224,7 +224,7 @@ def write_editorial_batch(settings, batch, connect_to=hbase.connect) -> dict:
     `s:trade_symbols`: once `articles` holds the new list, a retried batch could not find them.
     Nothing points to an index row, so deleting it early is safe.
 
-    The first time saved for an article wins (docs/hbase-only.md section 5, rule 6): RSS can give
+    The first time saved for an article wins (docs/contracts.md): RSS can give
     the same article a new time after a restart, which would otherwise add a second index row.
     """
     from cryptopulse_spark import editorial

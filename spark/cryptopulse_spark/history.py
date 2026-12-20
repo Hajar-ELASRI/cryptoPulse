@@ -1,6 +1,6 @@
 """Binance monthly trade archives in HDFS: parse the CSV, keep typed Parquet, feed HBase.
 
-Input (written by `scripts/historical_loader.py`, docs/hadoop-hbase.md section 4):
+Input (written by `scripts/historical_loader.py`, docs/contracts.md):
   <root>/history/csv/symbol=SYM/SYM-trades-YYYY-MM.csv.gz
 Output:
   <root>/history/trades/symbol=SYM/month=YYYY-MM/  (Parquet)

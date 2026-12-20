@@ -58,7 +58,7 @@ def parse_trades(raw: DataFrame, symbols: list[str]) -> DataFrame:
     reason = F.coalesce(
         F.when(F.col("not_json"), F.lit("invalid_json")),
         *[F.when(_missing(name), F.lit(f"missing_field:{name}")) for name in REQUIRED_FIELDS],
-        # The HBase key holds the id on 12 digits (docs/hbase-only.md section 5, rule 4). Old
+        # The HBase key holds the id on 12 digits (docs/contracts.md). Old
         # messages with longer ids are still in Kafka, so they are rejected, not a job failure.
         F.when((F.col("trade_id") < 0) | (F.col("trade_id") > MAX_TRADE_ID), F.lit("invalid_trade_id")),
         F.when(F.col("price_d").isNull(), F.lit("invalid_price")),

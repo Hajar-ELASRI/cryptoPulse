@@ -1,6 +1,6 @@
 # CryptoPulse — Spark pipeline (Ali)
 
-Every Spark job writes HBase. Tables, row keys and the reasons behind them are in [hbase-only.md](hbase-only.md); the columns as written are in [`contracts.md`](contracts.md#spark-output-contracts-v2-hbase-ali).
+Every Spark job writes HBase. Tables, row keys and the reasons behind them are in the [storage design](contracts.md#storage-design); the columns as written are in [`contracts.md`](contracts.md#spark-output-contracts-v2-hbase-ali).
 
 The jobs need HBase (Thrift on `hbase-thrift:9090`) with the 8 tables of `hbase/init/tables.rb`. Settings: `HBASE_THRIFT_HOST` (`hbase-thrift`), `HBASE_THRIFT_PORT` (9090), `HBASE_BATCH_SIZE` (1000), `HDFS_ROOT` (default `hdfs://namenode:8020/cryptopulse`).
 
@@ -40,7 +40,7 @@ docker compose logs -f spark-trades
 
 The first start downloads the Kafka connector jar into the `spark-ivy` volume. Spark UI: `http://localhost:8080` (port can be overridden locally, see below). To drain the topic and stop, append `--once` to the command.
 
-Checkpoints live in the `spark-checkpoints` volume under `silver-trades`. Restarting resumes from the checkpoint; to reprocess from the beginning, stop the job and remove **only** that checkpoint directory (never the `raw-*` ones, see [hbase-only.md](hbase-only.md) section 9).
+Checkpoints live in the `spark-checkpoints` volume under `silver-trades`. Restarting resumes from the checkpoint; to reprocess from the beginning, stop the job and remove **only** that checkpoint directory (never the `raw-*` ones, see [known limits](contracts.md#known-limits)).
 
 Inspect in `hbase shell` (`docker compose exec hbase-master hbase shell`). `$` is the character just after `#`, so a reversed scan from `BTCUSDT$` starts at the newest row of the symbol:
 
@@ -200,7 +200,7 @@ Known gap: the MapReduce job reads the history CSV, so a day that exists only in
 
 ## Check on the cluster
 
-`jobs/check_hbase.py` reads what the jobs wrote and writes nothing. It counts the rows of the 8 tables (`trades`, `indicators` and `runs` must not be empty), checks the newest rows of each against [hbase-only.md](hbase-only.md) (row keys, empty instead of `None`, ISO UTC times with milliseconds, decimals without exponent or trailing zero), follows `ref_trade`, `ref_indicator` and the article of each `news_by_symbol` row, and checks the thresholds in the `live` row of `runs`. It runs in the Spark image, without Spark, and exits 1 on any failure:
+`jobs/check_hbase.py` reads what the jobs wrote and writes nothing. It counts the rows of the 8 tables (`trades`, `indicators` and `runs` must not be empty), checks the newest rows of each against [contracts.md](contracts.md) (row keys, empty instead of `None`, ISO UTC times with milliseconds, decimals without exponent or trailing zero), follows `ref_trade`, `ref_indicator` and the article of each `news_by_symbol` row, and checks the thresholds in the `live` row of `runs`. It runs in the Spark image, without Spark, and exits 1 on any failure:
 
 ```sh
 docker compose --profile spark run --rm --no-deps spark-trades python3 -m cryptopulse_spark.jobs.check_hbase

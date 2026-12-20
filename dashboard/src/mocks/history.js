@@ -1,4 +1,4 @@
-// DEMO ONLY: stands in for Mossab's /api/history routes (docs/hadoop-hbase.md §5, §8) until they
+// DEMO ONLY: stands in for Mossab's /api/history routes (docs/contracts.md) until they
 // exist. Rows have the shape the dashboard expects from the HBase tables `candles` and
 // `trades` (docs/dashboard-api-needs.md, "History"). Values are synthetic but seeded, so
 // the demo is the same every time. One month (July 2026, UTC) is generated, as in the plan.
@@ -26,7 +26,7 @@ const iso = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
 const dec = (x, d = 2) => x.toFixed(d); // decimals travel as strings, as in Kafka and HBase
 const pad = (n, w) => String(n).padStart(w, "0");
 
-// Row keys of docs/hadoop-hbase.md §5.
+// Row keys of docs/contracts.md.
 const stamp = (ms, interval) => {
   const s = iso(ms).replace(/[-:T]/g, "");
   return interval === "1h" ? s.slice(0, 10) : s.slice(0, 8); // yyyyMMddHH or yyyyMMdd

@@ -1,4 +1,4 @@
-"""HBase tables, row keys, cell encoding and Thrift access (docs/hbase-only.md sections 3 to 5).
+"""HBase tables, row keys, cell encoding and Thrift access (docs/contracts.md).
 
 Row keys (`SYM` is a symbol such as `BTCUSDT`, `run` is `live` or `replay-<name>`, `ms` is epoch
 milliseconds on 13 digits, ids are padded so byte order equals number order):
@@ -82,7 +82,7 @@ def parse_time_text(value) -> datetime | None:
 
 
 def encode(value) -> bytes:
-    """Cell value as agreed in docs/hbase-only.md section 5. None becomes an empty value."""
+    """Cell value as agreed in docs/contracts.md. None becomes an empty value."""
     if value is None:
         return b""
     if isinstance(value, bool):

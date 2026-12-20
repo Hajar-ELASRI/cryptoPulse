@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
-<!-- HBase settings fixed by docs/hadoop-hbase.md: data on HDFS, external ZooKeeper. -->
+<!-- HBase settings fixed by docs/contracts.md: data on HDFS, external ZooKeeper. -->
 <configuration>
   <property>
     <name>hbase.cluster.distributed</name>

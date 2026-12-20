@@ -98,27 +98,6 @@ services:
     volumes:
       - ./scripts/create-topics.sh:/scripts/create-topics.sh:ro
 
-  mongo:
-    image: mongo:8.0
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongo-data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 10s
-      timeout: 10s
-      retries: 15
-
-  mongo-init:
-    image: mongo:8.0
-    depends_on:
-      mongo:
-        condition: service_healthy
-    volumes:
-      - ./scripts/mongo-init.js:/scripts/mongo-init.js:ro
-    command: ["mongosh", "mongodb://mongo:27017/crypto_pulse", "/scripts/mongo-init.js"]
-
   spark-master:
     image: ${SPARK_IMAGE:-apache/spark:3.5.9-scala2.12-java17-python3-ubuntu}
     command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
@@ -239,7 +218,7 @@ services:
       - /opt/cryptopulse/cryptopulse_spark/jobs/editorial_stream.py
 
   spark-raw:
-    # Kafka -> HDFS raw Parquet (docs/hadoop-hbase.md).
+    # Kafka -> HDFS raw Parquet (docs/contracts.md).
     image: cryptopulse-spark:dev
     profiles: ["spark-hadoop"]
     restart: unless-stopped
@@ -490,7 +469,6 @@ services:
 
 volumes:
   kafka-data:
-  mongo-data:
   spark-checkpoints:
   spark-ivy:
   hdfs-namenode:

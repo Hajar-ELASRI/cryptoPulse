@@ -49,7 +49,7 @@ const real = {
     });
     return { run_id: runId, indicators: pages.flatMap((b) => b.indicators), alerts: pages.flatMap((b) => b.alerts) };
   },
-  // HBase routes (docs/hadoop-hbase.md §8, Mossab): one row-key range scan each, oldest first.
+  // HBase routes (docs/api.md, Mossab): one row-key range scan each, oldest first.
   historyCandles: (p, o) => request("/api/history/candles", p, o).then(asList),
   historyTrades: (p, o) => request("/api/history/trades", p, o).then(asList),
 };

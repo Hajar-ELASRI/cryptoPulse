@@ -22,7 +22,7 @@ from collectors.common import producer, publish, utc_now
 LOG = logging.getLogger("demo_burst")
 API_URL = os.getenv("DEMO_API_URL", "http://api:8081")
 LARGE_TRADE_QUOTE = Decimal(os.getenv("ALERT_LARGE_TRADE_QUOTE", "100000"))
-# HBase row keys hold 12 digits of trade id (docs/hbase-only.md section 5). Synthetic ids use
+# HBase row keys hold 12 digits of trade id (docs/contracts.md). Synthetic ids use
 # 900,000,000,000 to 999,999,999,999: far above Binance ids (about 7 billion for BTCUSDT in 2026),
 # so a synthetic trade never replaces a real one.
 ID_BASE = 900_000_000_000

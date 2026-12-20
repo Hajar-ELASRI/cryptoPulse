@@ -1,6 +1,6 @@
 # « Qui pointe vers quoi ? » : fiche de réponse
 
-Fiche de Mohammed pour la question du prof (plan : [hbase-only.md](../hbase-only.md)). Le schéma qui va avec : [data-map.svg](../data-map.svg).
+Fiche de Mohammed pour la question du prof (tables et liens : [contracts.md](../contracts.md#storage-design)). Le schéma qui va avec : [data-map.svg](../data-map.svg).
 
 ## 1. Les phrases à retenir
 

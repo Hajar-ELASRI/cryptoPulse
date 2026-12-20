@@ -5,7 +5,7 @@ data. Re-running with the same run first deletes that run's rows, so the result 
 Synthetic trades (`source = demo-burst`) are left out.
 
 The run's row in `runs` says how far it is: `running` while chunks are written, then `complete`
-or `failed`, with the period found in the data and the counts (docs/hbase-only.md section 3).
+or `failed`, with the period found in the data and the counts (docs/contracts.md).
 
 Example:
   replay.py --run-id replay-btc-demo --symbols BTCUSDT \

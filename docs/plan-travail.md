@@ -1,6 +1,6 @@
 # CryptoPulse — plan de travail de l'équipe
 
-> Document de cadrage initial avec trois rôles A/B/C. Pour la répartition actuelle entre quatre membres et l'état vérifié, utiliser le [contexte général](project-context.md), les [briefs individuels](team/README.md) et le [rapport d'ingestion](validation-ingestion.md). Les mentions d'une validation Docker encore à faire ci-dessous décrivent l'état initial. Le stockage a changé depuis : HBase est la base de données, voir [hbase-only.md](hbase-only.md).
+> Document de cadrage initial avec trois rôles A/B/C. Pour la répartition actuelle entre quatre membres et l'état vérifié, utiliser le [contexte général](project-context.md), les [briefs individuels](team/README.md) et le [rapport d'ingestion](validation-ingestion.md). Les mentions d'une validation Docker encore à faire ci-dessous décrivent l'état initial. Le stockage a changé depuis : HBase est la base de données, voir [contracts.md](contracts.md#storage-design).
 
 ## Objectif
 

@@ -1,4 +1,4 @@
-# The 8 HBase tables of docs/hbase-only.md section 3, run by hadoop-init with `hbase shell -n`.
+# The 8 HBase tables of docs/contracts.md, run by hadoop-init with `hbase shell -n`.
 # Creates what is missing and adds a missing column family; never drops or rewrites data.
 
 # One region per symbol from the start: rows before BTCUSDT, BTCUSDT..., ETHUSDT...
