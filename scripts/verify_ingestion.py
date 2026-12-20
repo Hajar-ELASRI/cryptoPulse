@@ -139,7 +139,7 @@ HBASE_TABLES = {
 
 
 def check_hadoop() -> dict:
-    """HDFS reachable, with the folders of docs/hadoop-hbase.md section 4 and the HBase root."""
+    """HDFS reachable, with the folders of docs/contracts.md and the HBase root."""
     from scripts import hdfs
 
     client, base = hdfs.from_environment()

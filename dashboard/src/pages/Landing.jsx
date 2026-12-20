@@ -8,7 +8,7 @@ import { NAV } from "../lib/nav";
 import { useTz } from "../lib/settings";
 import { useApi } from "../lib/useApi";
 
-// Two paths over the same events (a Lambda architecture, docs/hbase-only.md §1).
+// Two paths over the same events (a Lambda architecture, docs/contracts.md).
 const FLOW = [
   {
     id: "live",

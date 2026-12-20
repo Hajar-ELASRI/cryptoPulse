@@ -6,13 +6,12 @@ Développer le pipeline de transformations Big Data avec Spark Structured Stream
 
 ## Résultat attendu
 
-À partir des messages bruts des topics Kafka, produire des lignes propres et enrichies dans HBase (les 8 tables de [`hbase-only.md`](../hbase-only.md)), puis calculer des indicateurs par minute et des alertes explicables. C'est le chantier qui matérialise la transformation demandée par l'enseignante.
+À partir des messages bruts des topics Kafka, produire des lignes propres et enrichies dans HBase (les 8 tables de [`contracts.md`](../contracts.md#storage-design)), puis calculer des indicateurs par minute et des alertes explicables. C'est le chantier qui matérialise la transformation demandée par l'enseignante.
 
 ## À lire avant de coder
 
 - [`Contexte général`](../project-context.md)
 - [`Contrats Kafka et HBase`](../contracts.md)
-- [`Passage complet à HBase`](../hbase-only.md)
 - [`Plan de travail d'origine`](../plan-travail.md)
 
 Confirmer les champs et schémas de sortie avec Hajar (productrice/infra), Mossab (API) et Mohammed (dashboard) avant de figer les tables HBase.

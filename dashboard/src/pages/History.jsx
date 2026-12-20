@@ -10,7 +10,7 @@ import { useApi } from "../lib/useApi";
 const TRADES_LIMIT = 50;
 const INTERVALS = [{ value: "1h", label: "1 hour" }, { value: "1d", label: "1 day" }];
 
-// The row-key range each request scans (docs/hadoop-hbase.md §5). Shown on the page so the
+// The row-key range each request scans (docs/contracts.md). Shown on the page so the
 // HBase design is visible during the demo; the API builds the same keys.
 const stamp = (iso, interval) => {
   const s = new Date(iso).toISOString().replace(/[-:T]/g, "");

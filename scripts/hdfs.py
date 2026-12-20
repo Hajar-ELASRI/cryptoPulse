@@ -1,4 +1,4 @@
-"""Copy the Binance archives into HDFS through WebHDFS (docs/hadoop-hbase.md section 4).
+"""Copy the Binance archives into HDFS through WebHDFS (docs/contracts.md).
 
 WebHDFS is the NameNode's HTTP API (`http://namenode:9870/webhdfs/v1/...`), so the loader needs
 only `requests`, not a Hadoop client. With simple authentication the HDFS user is the

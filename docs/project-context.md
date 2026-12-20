@@ -27,7 +27,7 @@ Les trois chantiers hors ingestion ont été distribués au hasard entre Ali, Mo
 - Le contrat initial est [`contracts.md`](contracts.md); le plan de travail antérieur est [`plan-travail.md`](plan-travail.md).
 - Validation du 22 octobre 2026 : les sept tests d'ingestion passent; Kafka, la base de données, le master/worker Spark et les flux réels Binance/RSS/sentiment ont été vérifiés. Voir le [rapport d'ingestion](validation-ingestion.md) pour le périmètre exact et les résultats historiques. Les jobs métier Spark, l'API et le dashboard restent à construire; le projet applicatif complet n'est pas encore validé.
 - À l'inspection de départ de ce document, aucune branche ni contribution des autres membres n'était présente sur le dépôt distant. Vérifier l'état GitHub avant de commencer.
-- Migration en cours (décembre 2026) : HBase devient la seule base de données. Tables, clés et tâches dans [`hbase-only.md`](hbase-only.md).
+- Décembre 2026 : HBase est la seule base de données. Tables, clés et liens dans [`contracts.md`](contracts.md#storage-design).
 - Suite au 23 octobre 2026 : l'import BTCUSDT/ETHUSDT de juillet à septembre 2026 est lancé avec reprise et suivi par archive. Le [rapport](validation-ingestion.md) distingue les téléchargements, les lignes déjà stockées et l'import complet encore en cours.
 
 ## 4. Architecture visée
@@ -113,7 +113,7 @@ Permettre de retraiter une période depuis `trades` en réutilisant la logique d
 - `runs` : replays exécutés et leur état.
 - `rejected` : messages refusés et motif, gardés 30 jours.
 
-Les clés, les colonnes et les liens entre tables sont dans [`hbase-only.md`](hbase-only.md), sections 3 et 4. Une clé ne change qu'après accord de l'équipe et mise à jour de ce document.
+Les clés, les colonnes et les liens entre tables sont dans [`contracts.md`](contracts.md#storage-design). Une clé ne change qu'après accord de l'équipe et mise à jour de ce document.
 
 ## 8. Contrats et interfaces
 

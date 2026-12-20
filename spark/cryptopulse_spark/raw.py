@@ -1,4 +1,4 @@
-"""Raw layer in HDFS: every Kafka message kept as received (docs/hadoop-hbase.md section 4).
+"""Raw layer in HDFS: every Kafka message kept as received (docs/contracts.md).
 
   <root>/raw/trades/date=YYYY-MM-DD/symbol=SYM/
   <root>/raw/news/date=YYYY-MM-DD/

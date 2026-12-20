@@ -55,5 +55,4 @@ See `design-system/cryptopulse/MASTER.md`. Two themes, "night" (graphite, periwi
 
 ## Not done yet
 
-- Move to HBase only ([docs/hbase-only.md](../docs/hbase-only.md)): the page texts already name the HBase tables, but the live pages still read what Mossab's API serves until Ali's and Mossab's changes are merged. The replay `status` badge appears once `/api/replay/runs` returns it.
 - SSE (polling every 30 s is used instead).

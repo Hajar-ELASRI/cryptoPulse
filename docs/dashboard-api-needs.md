@@ -121,7 +121,7 @@ If you prefer, `/api/analytics?run_id=…` + `/api/alerts?run_id=…` can replac
 
 ## 6. History (HBase) — `GET /api/history/candles`, `GET /api/history/trades`
 
-Routes of [hadoop-hbase.md](hadoop-hbase.md) §8 (Mossab). Each is one row-key range scan; the dashboard shows that scan on the page. The demo fixtures in `dashboard/src/mocks/history.js` follow exactly this shape.
+Routes of [api.md](api.md) (Mossab). Each is one row-key range scan; the dashboard shows that scan on the page. The demo fixtures in `dashboard/src/mocks/history.js` follow exactly this shape.
 
 `GET /api/history/candles?symbol=BTCUSDT&interval=1h&from=2026-07-01T00:00:00Z&to=2026-07-04T00:00:00Z`, oldest first, a plain array:
 

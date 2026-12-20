@@ -1,4 +1,4 @@
-# HBase on HDFS (docs/hbase-only.md, docs/hadoop-hbase.md).
+# HBase on HDFS (docs/contracts.md).
 # Built on the Hadoop image so that the HBase containers also have `hdfs`, `mapred` and `yarn`
 # and the same generated Hadoop configuration (hadoop/hadoop.env): `hadoop-init` and
 # `batch/run_daily_volume.sh` run inside this image.

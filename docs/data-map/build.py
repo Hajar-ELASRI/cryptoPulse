@@ -1,4 +1,4 @@
-"""Builds docs/data-map.svg: the 8 HBase tables, their keys and links (docs/hbase-only.md §3 and §4).
+"""Builds docs/data-map.svg: the 8 HBase tables, their keys and links (docs/contracts.md).
 
 Run: python docs/data-map/build.py
 """
@@ -88,7 +88,7 @@ card(880, 750, 260, 150, "candles", [("SYM#1h#yyyyMMddHH", "k"), ("SYM#1d#yyyyMM
 card(1250, 750, 260, 150, "rejected", [("topic#partition#offset", "k"), ("e: reason · raw", "f"),
                                        ("same trio as HDFS raw/", "f"), ("expires after 30 days", "f")])
 
-# ---- Links between tables (hbase-only.md §4) ----
+# ---- Links between tables (contracts.md) ----
 path([(880, 190), (720, 190)], accent=True)
 label(800, 180, ["run (start of key)"], accent=True, anchor="middle")
 path([(520, 420), (520, 280)], accent=True)

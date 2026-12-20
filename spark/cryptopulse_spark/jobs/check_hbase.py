@@ -1,6 +1,6 @@
 """Read-only check of what the Spark jobs wrote to HBase, for a run on the real cluster.
 
-It counts the rows of the 8 tables, checks a sample of each against docs/hbase-only.md
+It counts the rows of the 8 tables, checks a sample of each against docs/contracts.md
 (row keys, section 5 value format), follows alert and news references, and checks the `live`
 row of `runs`. With `--run` it also checks one replay: its `runs` row must be `complete`, and
 `--save` / `--compare` show that running the replay again writes the same rows.

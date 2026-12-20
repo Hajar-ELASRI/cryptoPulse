@@ -1,4 +1,4 @@
-"""Raw job: the four Kafka topics -> Parquet in HDFS, unchanged (docs/hadoop-hbase.md section 4).
+"""Raw job: the four Kafka topics -> Parquet in HDFS, unchanged (docs/contracts.md).
 
 One streaming query per topic, each with the Spark file sink: a batch's files are listed in the
 folder's `_spark_metadata` log only once it commits, so a restart neither loses nor repeats a

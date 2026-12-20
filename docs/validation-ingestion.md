@@ -1,21 +1,23 @@
 # Validation de la partie Hajar — 22 octobre 2026
 
+> Les sections d'octobre 2026 ont été validées avec une autre base de données, remplacée depuis par HBase. Elles restent comme trace datée : leurs commandes et leurs tables d'import n'existent plus. L'état actuel est à la fin.
+
 ## Périmètre et résultat
 
-La partie ingestion et l'infrastructure locale ont été exécutées sur Docker Desktop Linux. Ce contrôle couvre les sources réelles Binance/RSS, Kafka, MongoDB, le cluster Spark démarré et la production de sentiment VADER. Les traitements métier Spark d'Ali, l'API de Mossab et le dashboard de Mohammed ne sont pas encore implémentés dans cette branche.
+La partie ingestion et l'infrastructure locale ont été exécutées sur Docker Desktop Linux. Ce contrôle couvre les sources réelles Binance/RSS, Kafka, la base de données d'alors, le cluster Spark démarré et la production de sentiment VADER. Les traitements métier Spark d'Ali, l'API de Mossab et le dashboard de Mohammed ne sont pas encore implémentés dans cette branche.
 
-Configuration finale contrôlée : Kafka `4.3.1`, MongoDB `8.0`, Spark `3.5.9-scala2.12-java17-python3-ubuntu`. Les substitutions locales d'images utilisées pendant le diagnostic ont été retirées du `.env` après disponibilité des images finales.
+Configuration finale contrôlée : Kafka `4.3.1`, Spark `3.5.9-scala2.12-java17-python3-ubuntu`. Les substitutions locales d'images utilisées pendant le diagnostic ont été retirées du `.env` après disponibilité des images finales.
 
 ## Vérifications effectuées
 
 - `python -m unittest discover -s tests -v` : **7 tests réussis** (normalisation, dates, identifiants, mois historiques, données non finies/non positives, détection des symboles avec ponctuation).
 - `docker compose config --quiet` : configuration valide.
-- Démarrage de la pile : Kafka/MongoDB sains, initialisations terminées avec le code 0, un worker Spark enregistré auprès du master.
+- Démarrage de la pile : Kafka et base de données sains, initialisations terminées avec le code 0, un worker Spark enregistré auprès du master.
 - Contrôle opérationnel par le profil `verify` : résultat JSON `ok: true`, constaté à **2026-10-22T13:52:04Z**.
 - Quatre topics créés : `crypto-trades`, `crypto-news`, `crypto-social`, `crypto-sentiment`; chacun possède 3 partitions.
 - Trois événements par flux obligatoire ont passé les contrôles du script : transactions Binance, articles RSS et résultats de sentiment. Ce sont des échantillons effectivement lus dans Kafka, pas des données simulées.
 - Les logs des sources indiquaient une connexion WebSocket Binance réussie et la lecture de 25 articles CoinDesk et 30 articles Cointelegraph lors du démarrage observé. Ces nombres dépendent du contenu des flux au moment de l'exécution.
-- MongoDB : sept collections attendues présentes et index historique unique `(symbol, trade_id)` confirmé.
+- Base de données : sept collections attendues présentes et index historique unique `(symbol, trade_id)` confirmé.
 
 Le script vérifie la forme des échantillons disponibles dans Kafka et leurs métadonnées. Il ne prouve pas la validité de tous les événements passés, la fraîcheur des sources à un autre instant, la qualité prédictive du sentiment ou la justesse des futurs agrégats Spark.
 
@@ -29,11 +31,11 @@ Archive : `BNBBTC-trades-2025-01.zip` depuis Binance Public Data; taille compres
 4. Compte final : **1 382 513 documents**, égal aux **1 382 513 lignes de transactions du CSV**.
 5. Première date : `2025-01-01T00:00:06.739Z`.
 6. Dernière date : `2025-01-31T23:59:49.438Z`.
-7. Documents historiques BNBBTC dont `event_time` n'est pas une date BSON : **0**. Index unique vérifié sur l'ensemble de la collection.
+7. Documents historiques BNBBTC dont `event_time` n'est pas une vraie date : **0**. Index unique vérifié sur l'ensemble de la collection.
 
 Le contrôle d'idempotence a été effectué sur l'échantillon de 1 000 lignes. L'import complet n'a pas été rejoué une seconde fois; le mécanisme d'upsert et l'index unique restent les mêmes.
 
-L'archive/cache et les volumes Mongo sont locaux, exclus de Git. Chaque membre doit importer les données sur sa propre machine s'il en a besoin. Le chargement final de plusieurs mois BTCUSDT/ETHUSDT reste configurable et à dimensionner avec l'équipe; il n'est pas couvert par ce compte BNBBTC. La devise de cotation de BNBBTC est BTC, celle de BTCUSDT est USDT : le replay doit conserver le symbole et l'unité de volume associés.
+L'archive/cache et les volumes de la base sont locaux, exclus de Git. Chaque membre doit importer les données sur sa propre machine s'il en a besoin. Le chargement final de plusieurs mois BTCUSDT/ETHUSDT reste configurable et à dimensionner avec l'équipe; il n'est pas couvert par ce compte BNBBTC. La devise de cotation de BNBBTC est BTC, celle de BTCUSDT est USDT : le replay doit conserver le symbole et l'unité de volume associés.
 
 ## Correctifs réalisés pendant la validation
 
@@ -47,7 +49,7 @@ L'archive/cache et les volumes Mongo sont locaux, exclus de Git. Chaque membre d
 ## Éléments restant à coordonner
 
 - Reddit : profil désactivé, credentials OAuth absents; aucun événement social réel ni authentification Reddit validé ici.
-- Ali : confirmer les schémas Mongo de sortie, construire les jobs Silver/Gold et le replay. Le worker disponible ne constitue pas encore un pipeline métier Spark.
+- Ali : confirmer les schémas de sortie, construire les jobs Silver/Gold et le replay. Le worker disponible ne constitue pas encore un pipeline métier Spark.
 - Mossab et Mohammed : construire puis brancher API et frontend sur les sorties transformées.
 - Équipe : décider de la branche d'intégration et du volume/symboles d'historique retenus pour la soutenance. Au démarrage de ce travail, la branche distante partagée était `codex/person-a-ingestion`.
 
@@ -57,9 +59,9 @@ Les commandes de lancement, de diagnostic et d'import sont dans le [guide d'expl
 
 Le chargeur a été renforcé pour les six archives BTCUSDT/ETHUSDT de juillet à septembre 2026, disponibles lors de la vérification HTTP : 3 691 117 046 octets de ZIP au total, environ 36,25 Go de CSV. L'espace libre du disque hôte mesuré avant lancement dépassait 134 Go; le chargeur conserve une réserve configurable de 10 Gio et ne matérialise pas le CSV entier sur disque.
 
-L'import conserve désormais les téléchargements interrompus et reprend via HTTP Range. Les lots Mongo sont enregistrés dans `history_imports`; les écritures par insertion groupée conservent les transactions existantes grâce à l'index unique. Les prix, dates et champs de `trades_history` ne changent pas.
+L'import conserve désormais les téléchargements interrompus et reprend via HTTP Range. Les lots sont enregistrés dans `history_imports`; les écritures par insertion groupée conservent les transactions existantes grâce à l'index unique. Les prix, dates et champs de `trades_history` ne changent pas.
 
-**14 tests ont réussi dans le conteneur avec MongoDB**, dont sept nouveaux contrôles : coupure HTTP suivie d'une reprise partielle, serveur ignorant Range, passage d'un échantillon à un import complet, interruption entre insertion et checkpoint, suppression d'une ligne après checkpoint, changement du contenu de l'archive et refus d'ignorer une violation d'un autre index unique. Ces tests utilisent une archive locale fabriquée pour les scénarios et des bases Mongo temporaires distinctes; ils ne valent pas validation de la série BTC/ETH réelle.
+**14 tests ont réussi dans le conteneur avec la base de données**, dont sept nouveaux contrôles : coupure HTTP suivie d'une reprise partielle, serveur ignorant Range, passage d'un échantillon à un import complet, interruption entre insertion et checkpoint, suppression d'une ligne après checkpoint, changement du contenu de l'archive et refus d'ignorer une violation d'un autre index unique. Ces tests utilisent une archive locale fabriquée pour les scénarios et des bases temporaires distinctes; ils ne valent pas validation de la série BTC/ETH réelle.
 
 Le premier essai réel, utilisant l'ancien téléchargeur, s'est arrêté après une coupure réseau à environ 106 Mo du premier ZIP. **Ce premier lancement ne constitue pas un import terminé.** Consulter les logs du conteneur nommé et les six checkpoints avant d'annoncer la fin de la série.
 
@@ -79,7 +81,7 @@ La demande d'accès API a été soumise. Un e-mail de Reddit Support confirme sa
 
 ## Passage à HBase — 19 décembre 2026
 
-Partie Hajar de [hbase-only.md](hbase-only.md), contrôlée sur la machine de Hajar avec un cluster Hadoop/HBase existant. Les sections précédentes décrivent l'ancien stockage et restent comme trace datée.
+Infrastructure et ingestion, contrôlées sur la machine de Hajar avec un cluster Hadoop/HBase existant. Les sections précédentes décrivent l'ancien stockage et restent comme trace datée.
 
 Vérifié :
 

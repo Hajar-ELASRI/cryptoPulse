@@ -10,7 +10,7 @@ docker compose ps -a
 docker compose logs --tail 30 binance-collector rss-collector sentiment
 ```
 
-Les services ponctuels `kafka-storage-init`, `kafka-init`, `mongo-init`, `hadoop-storage-init` et `hadoop-init` doivent terminer avec le code 0. Leur état `Exited (0)` est normal. Les services `*-storage-init` corrigent les droits des volumes neufs; les autres créent les topics, les dossiers HDFS et les tables HBase de manière répétable. MongoDB démarre encore, le temps que les jobs Spark et l'API passent à HBase ([plan](hbase-only.md)).
+Les services ponctuels `kafka-storage-init`, `kafka-init`, `hadoop-storage-init` et `hadoop-init` doivent terminer avec le code 0. Leur état `Exited (0)` est normal. Les services `*-storage-init` corrigent les droits des volumes neufs; les autres créent les topics, les dossiers HDFS et les tables HBase de manière répétable.
 
 Les images par défaut sont Kafka `4.3.1`, Hadoop `3.4.3`, HBase `2.5.16`, ZooKeeper `3.9.7` et Spark `3.5.9-scala2.12-java17-python3-ubuntu`. `KAFKA_IMAGE` et `SPARK_IMAGE` permettent des substitutions explicites dans `.env`; les membres doivent utiliser les mêmes versions. Ne pas rétrograder un broker sur un volume initialisé avec une version plus récente.
 
@@ -147,7 +147,7 @@ python -m unittest tests.test_history_import tests.test_history_download tests.t
 
 ## Hadoop et HBase
 
-Tables, clés et tâches : [hbase-only.md](hbase-only.md). Dossiers HDFS et job MapReduce : [hadoop-hbase.md](hadoop-hbase.md).
+Tables, clés et dossiers HDFS : [contracts.md](contracts.md#storage-design).
 
 | Service | Image | Rôle | Accès depuis la machine |
 |---|---|---|---|
@@ -181,13 +181,13 @@ docker compose logs hadoop-init | grep -E "created|present|finished"
 docker compose up -d --build hadoop-init hbase-thrift
 ```
 
-`hadoop-init` est idempotent : relancé, il crée seulement ce qui manque (dossier, table ou famille de colonnes) et affiche `present` pour le reste. Il ne supprime jamais de données : une ancienne table `trades_history` reste en place jusqu'à sa suppression manuelle (section 9 du [plan](hbase-only.md)).
+`hadoop-init` est idempotent : relancé, il crée seulement ce qui manque (dossier, table ou famille de colonnes) et affiche `present` pour le reste. Il ne supprime jamais de données : une ancienne table `trades_history` reste en place. Quand l'historique est rechargé dans `trades`, la supprimer dans `hbase shell` : `disable 'trades_history'`, puis `drop 'trades_history'`.
 
 ```sh
 docker compose up --build hadoop-init
 ```
 
-Les 8 tables sont définies dans `hbase/init/tables.rb`; leurs clés et colonnes dans la section 3 du [plan](hbase-only.md) :
+Les 8 tables sont définies dans `hbase/init/tables.rb`; leurs clés et colonnes dans [contracts.md](contracts.md#storage-design) :
 
 | Table | Familles | Particularité |
 |---|---|---|
@@ -252,7 +252,7 @@ docker compose --profile hadoop stop            # garde HDFS, HBase et ZooKeeper
 docker compose --profile hadoop up -d           # reprend avec les mêmes données
 ```
 
-Réinitialiser uniquement Hadoop/HBase (efface HDFS, donc aussi les tables HBase qui y sont stockées; MongoDB, Kafka et `data/history` ne sont pas touchés) :
+Réinitialiser uniquement Hadoop/HBase (efface HDFS, donc aussi les tables HBase qui y sont stockées; Kafka et `data/history` ne sont pas touchés) :
 
 ```sh
 docker compose --profile hadoop rm -sf hadoop-storage-init namenode datanode resourcemanager nodemanager zookeeper hbase-master hbase-regionserver hbase-thrift hadoop-init
@@ -260,7 +260,7 @@ docker volume rm cryptopulse_hdfs-namenode cryptopulse_hdfs-datanode cryptopulse
 docker compose up -d hadoop-init hbase-thrift    # ajouter --profile hadoop et nodemanager pour YARN
 ```
 
-Effacer HDFS sans ZooKeeper (ou l'inverse) laisse HBase avec des métadonnées qui ne correspondent plus aux fichiers : supprimer les quatre volumes ensemble. Ne pas utiliser `docker compose down -v`, qui effacerait aussi MongoDB et Kafka.
+Effacer HDFS sans ZooKeeper (ou l'inverse) laisse HBase avec des métadonnées qui ne correspondent plus aux fichiers : supprimer les quatre volumes ensemble. Ne pas utiliser `docker compose down -v`, qui effacerait aussi Kafka et les checkpoints Spark.
 
 ### Limites connues
 

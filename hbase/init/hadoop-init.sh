@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-shot setup of HDFS and HBase, started by every `docker compose up`.
-# Creates the HDFS folders (docs/hadoop-hbase.md section 4) and the HBase tables (tables.rb). Idempotent: a second run changes nothing.
+# Creates the HDFS folders (docs/contracts.md) and the HBase tables (tables.rb). Idempotent: a second run changes nothing.
 set -euo pipefail
 
 ROOT=/cryptopulse

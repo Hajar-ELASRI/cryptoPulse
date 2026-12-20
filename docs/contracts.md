@@ -15,11 +15,107 @@ Example trade:
 {"event_id":"binance:BTCUSDT:123456","source":"binance","symbol":"BTCUSDT","trade_id":123456,"price":"67000.10","quantity":"0.025","event_time":"2026-10-16T09:00:00Z","ingested_at":"2026-10-16T09:00:01Z","is_buyer_maker":false}
 ```
 
-## MongoDB history
+## Storage design
 
-Database `crypto_pulse`, collection `trades_history`. The historical loader inserts `event_id`, `source`, `symbol`, `trade_id`, `price`, `quantity`, `quote_quantity`, `event_time` (BSON UTC datetime), `is_buyer_maker` and `is_best_match`. It inserts in batches and tolerates duplicate trade keys so a restart does not duplicate rows or overwrite existing records. The initial indexes are `(symbol, trade_id)` unique and `(symbol, event_time)` descending. Other collections initialized for Ali are `trades`, `news`, `social_posts`, `indicators`, `alerts`, and `sentiment`; Ali owns their final schemas.
+HBase is the only database, for live data and history. HDFS keeps every original message and archive. The sentence for the presentation: *HDFS keeps everything as it arrived, and HBase answers every question the app asks.* To change a row key, tell the team and update this file first.
 
-Hajar also owns the operational `history_imports` collection: one document per archive filename (`_id`), with `symbol`, `sha256`, `archive_bytes`, `rows_processed`, `csv_records`, `first_trade_id`, `last_trade_id`, `inserted_total`, `status` (`running`, `sampled`, `complete`) and `updated_at` (BSON UTC date). These are committed import checkpoints, not market indicators. On recovery the importer checks the archive fingerprint and count of stored trades in the checkpoint's ID range before skipping prior CSV records. A crash after insertion but before a checkpoint can replay one batch safely. `running` records the last committed progress and does not prove a container is still running; inspect Docker status as well.
+### The 8 HBase tables
+
+HBase has no joins and no built-in secondary indexes. Rows are sorted by row key, and the only fast reads are "this exact key" and "from this key to that key". So each key is built from the question it answers.
+
+`SYM` is a symbol such as `BTCUSDT`. `run` is `live` or `replay-<name>`. `ms` is epoch milliseconds on 13 digits, `trade_id` has 12 digits. All times are UTC.
+
+| Table | Row key | Families | Question it answers |
+|---|---|---|---|
+| `trades` | `SYM#ms#trade_id` | `t` | Trades of a symbol in a period (History page, `replay.py`) |
+| `indicators` | `run#SYM#yyyyMMddHHmm` | `i` | Latest minutes, or a period (Live, Analytics, Replay pages; volume baseline) |
+| `candles` | `SYM#1h#yyyyMMddHH`, `SYM#1d#yyyyMMdd` | `p`, `v`, `a` | Candles of a symbol in a period (History page) |
+| `alerts` | `run#SYM#ms#TYPE#trade_id` | `a` | Latest alerts by symbol, type, severity (Alerts, Replay pages) |
+| `articles` | `event_id` (`rss:…`, `reddit:…`) | `c`, `s` | One article and its sentiment |
+| `news_by_symbol` | `SYM#ms#event_id`, `ALL#ms#event_id` | `n` | Latest news of a symbol (Sentiment page), then one multi-Get on `articles` |
+| `runs` | `run` | `r` | Which replays exist (Replay page) |
+| `rejected` | `topic#partition#offset` (3 and 12 digits) | `e` | Which messages were refused, and why |
+
+`hbase/init/tables.rb` creates them. `trades` and `candles` are split at `BTCUSDT` and `ETHUSDT`; the others start with one region. The columns are listed in the [Spark output contracts](#spark-output-contracts-v2-hbase-ali).
+
+### Why is this here and not there?
+
+| Question | Answer |
+|---|---|
+| Why one `trades` table for live and history? | It is the same thing from two sources. The live copy and the archive copy of a trade have the same key, so they land on one row. |
+| Why are `indicators` and `candles` separate? | Indicators are fast, per minute and per run. Candles are calculated later from the complete data in HDFS and belong to no run. |
+| Why is sentiment inside `articles`? | One article has one sentiment, so a second table would only add a join. Two families, because they come from two different messages. |
+| Why does `news_by_symbol` exist? | `articles` is sorted by id, so it cannot answer "latest news about BTC". An article can mention BTC and ETH, so it gets one small row per symbol, plus one under `ALL`. |
+| Why does `run` come first in `indicators` and `alerts`? | Every read is about one run. It also keeps replays away from live data. |
+| Why does `SYM` come before the time? | The time range of one symbol is then one block of neighbouring rows. With the time first, each scan would also read the other symbols. |
+| Why not put the newest first in the key? | HBase can scan backwards. One key order serves both the charts (oldest first) and the lists (newest first). |
+| Is `live#…` a hotspot? | Yes, live writes go to one region. That is fine for two symbols and one RegionServer. At scale we would put a hash or the symbol first. |
+| Why keep trades in HBase if HDFS has them? | HDFS is for reading whole files and rebuilding. HBase finds one trade or a short period without reading the rest. The price is storing them twice. |
+
+### Links between tables
+
+**A reference is a row key, or part of one**, so following it is one direct read.
+
+| From | Field or key | To | When |
+|---|---|---|---|
+| `alerts` | `a:ref_trade` | row key in `trades` | `LARGE_TRADE` |
+| `alerts` | `a:ref_indicator` | row key in `indicators` | `VOLUME_SPIKE`, `PRICE_MOVE` |
+| `indicators`, `alerts` | `run` at the start of the key | row key in `runs` | always |
+| `news_by_symbol` | `event_id` at the end of the key | row key in `articles` | always |
+| `candles` | `SYM` + period in the key | the `trades` of that period | calculated from the same trades in HDFS |
+| `candles` | `a:*` | the `live` rows of `alerts` whose `window_start` is in that period | count |
+| `candles` (`1d`) | `v:quote`, `v:trades` | HDFS `mapreduce/daily_volume/` line with the same key | loaded by ImportTsv |
+| `trades` | `t:event_id` | Kafka key, HDFS `raw/trades.event_id` | same value |
+| `rejected` | the whole key | HDFS `raw/…` `topic`, `partition`, `offset` | same values |
+
+**HBase does not check any of these links.** It has no foreign keys and no transaction over several rows. Our code writes the target first, then the row that points to it. If a job stops in between, it runs the batch again and writes the same keys. A large-trade alert has no `ref_indicator` on purpose: it is raised before its minute is finished.
+
+### HBase rules
+
+The format of the values is in [Value format](#value-format-all-tables).
+
+1. **Same input, same key.** Keys never contain the current time, so running a batch twice changes nothing.
+2. **Trade ids have at most 12 digits.** Silver rejects longer ones (`invalid_trade_id`). Synthetic ids start at 900,000,000,000.
+3. **Synthetic trades** (`source = demo-burst`) count in live indicators and alerts, which is their purpose. They are left out of candles, replays and `/api/history/trades`.
+4. **The first time saved for an article wins.** RSS can give a new time to the same article after a restart, which would create a second row in `news_by_symbol`. So the job reads `articles` first and reuses `c:event_time` if it exists.
+5. **Scan limits.** `from` is included and `to` is excluded. A reversed scan includes its start row, so start it just before `to`. Search one run with the prefix `run#`, with the `#`: otherwise `replay-btc` also matches `replay-btc-2`.
+6. **Python opens a new Thrift connection per batch** (`hbase.write` does it). The server closes a connection after 60 seconds without a request.
+
+### HDFS folders
+
+Under `hdfs://namenode:8020/cryptopulse`. Dates are UTC. Files are only added, never edited.
+
+| Path | Format | Written by |
+|---|---|---|
+| `raw/trades/date=YYYY-MM-DD/symbol=SYM/` | Parquet: `event_id`, `topic`, `partition`, `offset`, `kafka_time`, `raw` (JSON string) | Spark `raw_stream` |
+| `raw/news/`, `raw/social/`, `raw/sentiment/`, each with `date=YYYY-MM-DD/` | same columns | Spark `raw_stream` |
+| `history/archives/SYM-trades-YYYY-MM.zip` | Binance archive, as downloaded | `historical_loader.py` |
+| `history/csv/symbol=SYM/SYM-trades-YYYY-MM.csv.gz` | Binance CSV, gzip (Spark and MapReduce input) | `historical_loader.py` |
+| `history/trades/symbol=SYM/month=YYYY-MM/` | Parquet, typed trades | Spark `history_load` |
+| `mapreduce/daily_volume/run=YYYYMMDDHHMM/` | TSV `SYM#1d#yyyyMMdd<TAB>quote<TAB>count` | MapReduce job |
+
+HBase keeps its own files in `/hbase`. The `date=` and `symbol=` folders let a query on one day or one symbol read only that folder. `raw` keeps the original JSON, so Silver can be run again on it. The raw job writes every 2 minutes, because many small files cost NameNode memory.
+
+### Business logic for the future
+
+Designed for, not built now. None of these needs a change to an existing key.
+
+| Later we want | What we would do |
+|---|---|
+| Another coin | New rows with a new prefix. The allowed symbols are fixed in `MarketFilter.java` today, and would come from configuration. |
+| Another exchange | The symbol part becomes `KRAKEN:BTCUSD`. Binance symbols stay as they are. |
+| 5-minute candles | `SYM#5m#yyyyMMddHHmm` in `candles`. |
+| Thresholds and keywords per coin | New table `assets`, key `SYM`: base and quote currency, search words, thresholds. A 100,000 USDT trade is ordinary for BTC and huge for a small coin. |
+| Users, watchlists, personal alert rules | New tables with the user first in the key: `user_id#SYM`, `user_id#SYM#TYPE`. |
+| Compare sentiment and price | Hourly sentiment cells in `candles`. An observed association, not a cause. |
+| Compare two sets of thresholds | Already possible: each replay saves its thresholds in `runs`. |
+
+### Known limits
+
+- If HBase is down, the whole dashboard is down.
+- Archived months of `trades`, and most of `candles`, can be rebuilt from HDFS. Live trades that are not in a monthly archive yet, `articles`, `indicators` and `alerts` have no rebuild job yet, even though their original messages are in HDFS.
+- A replay of a period can change once the archive of that period is loaded, because the live stream may have missed trades.
+- Never delete the `raw-*` Spark checkpoints or the whole `spark-checkpoints` volume: the raw job would skip batches and lose messages in HDFS without an error.
 
 ## Processing expectations for Ali
 
@@ -31,7 +127,7 @@ Hajar also owns the operational `history_imports` collection: one document per a
 
 ## Spark output contracts (v2, HBase, Ali)
 
-What the Spark jobs write in HBase. Keys, tables and the reasons behind them are in [hbase-only.md](hbase-only.md) sections 3 to 5; this part records the columns exactly as written. Once agreed, a change of key, column or format must be announced before consumers change their code.
+What the Spark jobs write in HBase. Keys, tables and the reasons behind them are in [Storage design](#storage-design); this part records the columns exactly as written. Once agreed, a change of key, column or format must be announced before consumers change their code.
 
 ### Value format (all tables)
 
@@ -125,7 +221,16 @@ One row per pair in `trade_symbols`, plus one under `ALL`, for every article wit
 
 ### `candles` (Spark and MapReduce)
 
-As in [hadoop-hbase.md](hadoop-hbase.md#5-hbase-tables), section 5. Synthetic trades are left out. `a:volume_spike`, `a:price_move`, `a:large_trade` count the `live` rows of `alerts` whose `window_start` is in the period.
+Row keys `SYM#1h#yyyyMMddHH` and `SYM#1d#yyyyMMdd`. Candles are computed from the trades in HDFS, not from `indicators`. Synthetic trades are left out. Each column has one writer:
+
+| Columns | Rows | Writer |
+|---|---|---|
+| `p:open`, `p:high`, `p:low`, `p:close`, `v:base` | `1h` and `1d` | Spark `candles` |
+| `v:quote`, `v:trades` | `1h` | Spark `candles` |
+| `v:quote`, `v:trades` | `1d` | MapReduce and ImportTsv |
+| `a:volume_spike`, `a:price_move`, `a:large_trade` | `1h` and `1d` | Spark `candles` |
+
+In the `a:` family, `a:volume_spike`, `a:price_move`, `a:large_trade` count the `live` rows of `alerts` whose `window_start` is in the period.
 
 ### Open questions for the team
 
@@ -136,7 +241,7 @@ As in [hadoop-hbase.md](hadoop-hbase.md#5-hbase-tables), section 5. Synthetic tr
 ## HDFS outputs (Ali)
 
 - **`history/trades` Parquet** (`symbol=SYM/month=YYYY-MM/`): `event_id`, `trade_id` (long), `price`, `quantity` (`DECIMAL(18,8)`), `quote_volume` (`price × quantity`, `DECIMAL(37,16)`), `event_time` (timestamp, UTC, microseconds kept), `event_ms` (long, epoch milliseconds), `is_buyer_maker`, `is_best_match` (boolean). Partition columns `symbol`, `month`. `history_load` puts the same trades in HBase `trades` with `source = binance`.
-- **`raw/` Parquet**: every Kafka message unchanged, see [hadoop-hbase.md](hadoop-hbase.md) section 4.
+- **`raw/` Parquet**: every Kafka message unchanged, see [HDFS folders](#hdfs-folders).
 
 ## REST API handoff (Mossab)
 

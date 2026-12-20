@@ -1,6 +1,6 @@
 # Demo procedure (draft, Mohammed)
 
-> **HBase only** ([hbase-only.md](hbase-only.md)). This guide describes the system once the Spark, API and infrastructure changes of that plan are merged. The HBase shell commands were tried on temporary tables; the full run has **not** been done yet.
+> HBase is the only database ([tables and keys](contracts.md#storage-design)). The HBase shell commands were tried on temporary tables; the full run has **not** been done yet.
 
 Goal: show the full flow from raw events to an explained alert on the dashboard, in about 10 minutes, with a fallback if an external source is down. It uses what is on `main`: Hajar's ingestion, Ali's Spark jobs, Mossab's API and the dashboard.
 
@@ -71,7 +71,7 @@ No clean-up is needed: synthetic trades are left out of candles, replays and the
 
 ## 4. Hadoop part (HDFS, MapReduce, HBase)
 
-Plan and owners: [hbase-only.md](hbase-only.md). Start the cluster the day before and check that `hadoop-init` finished. History covers July 2026 (BTCUSDT, ETHUSDT).
+Tables and folders: [contracts.md](contracts.md#storage-design). Start the cluster the day before and check that `hadoop-init` finished. History covers July 2026 (BTCUSDT, ETHUSDT).
 
 | Step | Show | Say |
 |---|---|---|

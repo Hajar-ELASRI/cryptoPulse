@@ -1,4 +1,4 @@
-"""Hourly and daily candles for HBase `candles` (docs/hbase-only.md section 3, docs/hadoop-hbase.md section 5).
+"""Hourly and daily candles for HBase `candles` (docs/contracts.md).
 
 Candles are computed from the trades kept in HDFS, the source of truth:
 
