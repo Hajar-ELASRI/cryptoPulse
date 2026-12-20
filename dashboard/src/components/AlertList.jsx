@@ -10,7 +10,7 @@ export default function AlertList({ alerts, compact = false }) {
       {alerts.map((a) => {
         const type = f.ALERT_TYPES[a.type] || { label: a.type, rule: "" };
         return (
-          <li key={a._id || `${a.run_id}-${a.type}-${a.symbol}-${a.event_time}`} className={`alert ${a.severity === "critical" ? "critical" : ""} ${compact ? "compact" : ""}`}>
+          <li key={a._id || `${a.run_id}-${a.type}-${a.symbol}-${a.event_time}-${a.ref_event_id ?? ""}`} className={`alert ${a.severity === "critical" ? "critical" : ""} ${compact ? "compact" : ""}`}>
             <div className="alert-meta">
               <span className="num">{f.dateTime(a.event_time, tz)} {f.tzLabel(tz)}</span>
               <span><b>{a.symbol}</b></span>
