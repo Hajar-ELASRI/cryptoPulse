@@ -41,9 +41,9 @@ class DailyVolumeTests(unittest.TestCase):
         result = self.run_worker("reducer.py", shuffled)
         self.assertEqual(
             result.stdout,
-            "BTCUSDT#1d#20241231\t2.00\t1\n"
-            "BTCUSDT#1d#20250101\t0.30\t2\n"
-            "ETHUSDT#1d#20250101\t0.50\t1\n",
+            "BTCUSDT#1d#20241231\t2\t1\n"
+            "BTCUSDT#1d#20250101\t0.3\t2\n"
+            "ETHUSDT#1d#20250101\t0.5\t1\n",
         )
 
     def test_rejects_invalid_volume_instead_of_importing_a_partial_total(self):

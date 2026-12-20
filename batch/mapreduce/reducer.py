@@ -5,6 +5,12 @@ from decimal import Decimal, Inexact, localcontext
 from itertools import groupby
 
 
+def plain(total):
+    """Plain decimal without a trailing zero (the HBase value format, docs/contracts.md)."""
+    text = f"{total:f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def main():
     rows = (line.rstrip("\n").split("\t") for line in sys.stdin)
     with localcontext() as context:
@@ -17,7 +23,7 @@ def main():
             for _, quote, count in trades:
                 quote_total += Decimal(quote)
                 trade_count += int(count)
-            print(f"{key}\t{quote_total:f}\t{trade_count}")
+            print(f"{key}\t{plain(quote_total)}\t{trade_count}")
 
 
 if __name__ == "__main__":
